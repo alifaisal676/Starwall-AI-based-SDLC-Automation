@@ -1,0 +1,93 @@
+{
+  "updatedAt": "2026-12-18T15:55:36.447Z",
+  "createdAt": "2026-12-18T15:55:36.447Z",
+  "id": "swM0SmokeTest001",
+  "name": "SW-M0 Smoke test (write to sdlc DB)",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1f0c6d2-0000-4000-8000-000000000001",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO sdlc.healthcheck (note) VALUES ('M0 smoke test from n8n') RETURNING id, note, created_at;",
+        "options": {}
+      },
+      "id": "a1f0c6d2-0000-4000-8000-000000000002",
+      "name": "Write test record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Write test record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "26ea3194-c8fd-4dd3-aa69-3f9d95dab3fc",
+  "activeVersionId": null,
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T15:55:36.447Z",
+      "createdAt": "2026-12-18T15:55:36.447Z",
+      "role": "workflow:owner",
+      "workflowId": "swM0SmokeTest001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T15:54:34.908Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Unnamed Project",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

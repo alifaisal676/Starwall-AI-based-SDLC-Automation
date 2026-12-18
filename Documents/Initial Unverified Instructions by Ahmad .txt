@@ -1,0 +1,221 @@
+I recommend building Starwall AI SDLC incrementally, starting with n8n and one working AI workflow, rather than implementing all 21 workflows and 16 agent roles from the architecture immediately.
+Our target should be:
+First, prove that AI can analyze a real Jira requirement using the existing codebase. Then add system design, Jira planning, AI coding, testing, review, and deployment—one capability at a time.
+This will minimize infrastructure costs, AI token consumption, and implementation risk.
+1. Our implementation strategy
+We will follow the seven-stage lifecycle in Architecture v1.1, but deliver it through smaller milestones.
+INCREMENTAL IMPLEMENTATION PATH
+M0
+Infrastructure
+n8n + PostgreSQL
+Start here
+M1
+Requirement analysis
+Jira → AI → analysis/questions
+M2
+Codebase understanding
+CodeCommit → architecture context
+M3
+System design
+Approved scope → HLD/specification
+M4
+Backlog automation
+Specifications → Jira stories/tasks
+M5
+AI coding and review
+Story → tests → code → PR → QA
+M6
+Release automation
+Approved PR → staging → production
+M7
+Operations and learning
+Monitoring → defects → improvements
+Each milestone must be demonstrated and accepted before we proceed.
+2. Start with a minimum-cost infrastructure
+For now, we need only a few components.
+Component
+	
+First implementation
+	
+Cost approach
+
+
+n8n
+	
+Self-hosted Community Edition
+	
+Free software
+
+
+PostgreSQL
+	
+Docker container
+	
+No separate DB service initially
+
+
+Hosting
+	
+Existing developer machine or approved internal VM
+	
+Reuse infrastructure
+
+
+AI model
+	
+Claude lightweight model for initial analysis
+	
+Pay per use
+
+
+Jira
+	
+Existing Jira
+	
+Reuse
+
+
+CodeCommit
+	
+Existing repositories
+	
+Reuse
+
+
+CI/CD
+	
+Existing CodeBuild/CodePipeline
+	
+Reuse
+For the initial proof of concept, we do not need Cloud SQL, Redis, a vector database, Langfuse, or a separate production-grade Control Room.
+n8n supports Docker-based self-hosting, and its free Community Edition covers the core workflow capabilities. Advanced features such as built-in Git version control, SSO and projects may require paid editions, so we will manage workflow JSON through our own repository and review process.
+GitHub+1
+ 
+For a later continuously running pilot, a single VM with roughly 2 vCPUs and 4 GB RAM is a reasonable starting point to test, rather than a guaranteed sizing requirement. Google Cloud's e2-medium provides that memory configuration; hosting costs depend on region, disk and networking.
+Google Cloud
+ 
+3. Detailed step-by-step plan
+Milestone 0 — Set up n8n locally
+This is our first task. No AI agents or AWS integration yet.
+Install Docker Engine/Docker Desktop and Docker Compose.
+Create a new local folder named starwall-ai-sdlc.
+Create Docker Compose configuration with two services: n8n and postgres.
+Configure two separate PostgreSQL databases: n8n for workflow data and sdlc for later application state.
+Generate and securely store the n8n encryption key and PostgreSQL credentials. Do not commit secrets.
+Start the containers with docker compose up -d, then open the n8n editor locally at http://localhost:5678.
+Build a basic manually triggered workflow that saves a test record and execution timestamp.
+Restart both containers and verify persistence, then test database backup and restore.
+Completion criteria: n8n works, PostgreSQL persists data, and a workflow can execute successfully after a restart.
+For this milestone, keep n8n local and do not expose its editor or webhooks publicly.
+Milestone 1 — First AI workflow: Jira requirement analysis
+Workflow 01 — Requirement Analysis
+Manual trigger + Jira issue key
+Read Jira description, acceptance criteria and attachments
+Claude — Requirements Analyst
+Structured JSON analysis, questions and feasibility findings
+Save draft + optionally post to Jira after human review
+The AI should generate a requirement summary, identify ambiguity, propose acceptance criteria, highlight risks, and ask questions.
+At this stage, it must not claim that a requirement is feasible based on the existing codebase, because we have not yet integrated CodeCommit.
+Use a low-cost model with an explicit token and spend limit. All output should be structured JSON and validated before being posted to Jira.
+Completion criteria: Test five sample requirements. Confirm that the output is understandable, relevant, and does not invent implementation facts.
+Milestone 2 — Connect CodeCommit for code-aware analysis
+Now we make the requirements agent genuinely useful.
+The agent needs to understand Starwall's existing NestJS services and Angular application before proposing changes.
+We will add a read-only repository connector that:
+Retrieves code from one pilot repository at a pinned commit.
+Identifies relevant controllers, services, entities, and API definitions.
+Builds a lightweight architecture map.
+Produces evidence-backed findings, including file paths and commit references.
+Reports unknowns rather than inventing technical information.
+For cost control, start with one small backend repository, not the entire Starwall codebase. Use file search and targeted retrieval; do not send every source file to the model.
+Completion criteria: The agent can answer which existing files and services are relevant to a Jira requirement, with verifiable code references.
+Milestone 3 — Specification and HLD generation
+Once requirement analysis is reliable, introduce approved specification generation.
+The flow becomes:
+Jira → Analysis → Business approval → System design → Architect approval
+The agent generates spec.md, plan.md, API contracts where needed, a data model, test strategy, risks and Mermaid architecture/sequence diagrams. Store versioned artifacts in starwall-specs.
+At this point, add the first lightweight Control API endpoints and approval-record tables to enforce verified business decisions and artifact versions. Do not rely on the AI interpreting a Jira comment as proof of approval.
+Completion criteria: An architect can review and approve an HLD that a developer could implement without making substantial design assumptions.
+Milestone 4 — Jira backlog automation
+Next, transform approved design artifacts into a small set of implementation stories.
+The workflow should create an epic and stories, map acceptance criteria, record dependencies, reference the exact approved spec commit, and avoid duplicate issues on retry.
+The tech lead still marks stories Ready for AI.
+Completion criteria: The generated Jira backlog matches the HLD and can be rerun without duplicate stories.
+Milestone 5 — AI coding and independent review
+This is where we introduce autonomous code changes, gradually.
+Start with a low-risk bug or small feature. Run the Claude coding agent in an isolated job. Require a failing test before implementation, then run the relevant test suite, lint and build.
+The agent opens a PR on an ai/* branch and does not merge it.
+Existing CodeBuild runs automated tests. A separately configured Gemini executor reviews the diff. Human reviewers decide whether to accept and merge.
+Before enabling AI-authored PRs, we must implement protected-branch rules, isolated CI credentials, and controls that prevent untrusted test code from approving itself.
+Completion criteria: One AI-generated PR passes independent checks and receives human approval. Repeat in shadow mode until quality and security criteria are met.
+Milestone 6 — Controlled release
+Only after PR generation and review are reliable should we add release automation.
+Reuse existing CodePipeline. Build an immutable release candidate, deploy to staging, execute integration/E2E tests, obtain release-owner approval, and then deploy to Cloud Run using explicit revision-based canaries.
+Keep production feature flags disabled until separately authorized.
+Completion criteria: Successful staging validation, human-approved production release, and tested rollback to the previous revision.
+Milestone 7 — Operations and learning
+Finally, introduce production monitoring, AI-assisted incident diagnosis, automated Jira defect drafting, and recommendations to improve tests and specifications.
+The ops agent should begin with read-only observability access. It must not deploy, change flags, or modify production infrastructure.
+Completion criteria: The system can trace a production issue back to its release, PR, story and requirement, and propose a correction with supporting evidence.
+4. What should we build now versus later?
+To control cost, I recommend this order:
+Build immediately
+	
+Defer until justified
+
+
+n8n Community Edition
+	
+Paid n8n features
+
+
+PostgreSQL on local/approved pilot host
+	
+Managed Cloud SQL
+
+
+One Jira analysis workflow
+	
+All 21 workflows
+
+
+One low-cost AI model
+	
+Multiple specialized model agents
+
+
+One CodeCommit repo integration
+	
+Entire repository inventory
+
+
+Manual approvals
+	
+Full approval UI
+
+
+Basic execution logs
+	
+Self-hosted Langfuse
+
+
+Manual workflow export/versioning
+	
+Advanced workflow deployment automation
+
+
+One isolated coding sandbox when needed
+	
+Concurrent agent worker pools
+
+
+Existing CI/CD
+	
+New delivery infrastructure
+The initial local proof of concept can have effectively zero additional hosting cost. AI inference will still cost money, and company infrastructure, security and maintenance costs are not necessarily zero.
+For a continuously running pilot, set a spending ceiling rather than assuming a fixed monthly price. Start with a proposed $50–$100 monthly ceiling for incremental infrastructure and inference, verify the actual cloud/model rates, and revise after real usage. Avoid provisioning always-on services before they are needed.
+5. The very first thing we should do
+Let's start with Milestone 0 and finish it properly before connecting Jira or Claude.
+The immediate deliverable is a minimal Docker Compose environment containing n8n and PostgreSQL, using pinned container versions, persistent volumes, protected credentials, health checks and a backup procedure.
+Once that is working, the first useful automation will be Jira Requirement Analysis. This gives us a measurable AI SDLC benefit without granting AI any repository-write or production permissions.
+One important decision for the first deployment: do you want to run n8n locally using Docker Desktop first, or do you already have a GCP VM/server available? My preference is local for the initial proof of concept, then moving to a secured, backed-up environment before enabling always-on Jira triggers

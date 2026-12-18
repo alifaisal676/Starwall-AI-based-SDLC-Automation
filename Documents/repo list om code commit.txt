@@ -1,0 +1,19 @@
+US-EAST-2
+Backend (Nest JS. Node.js)
+SW-backend-core
+SW-Performance-API
+sw-feeds
+sw-store
+ 
+Frontend (angular)
+sw-store-frontend
+sw-cst
+sw-admin
+ 
+ 
+US-EAST-1
+Frontend (angular)
+starwall-frontend
+ 
+Mobile Application (React Native)
+starwall-mobile

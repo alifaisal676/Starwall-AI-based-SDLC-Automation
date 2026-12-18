@@ -1,0 +1,19 @@
+# Secrets — never commit
+.env
+*.env
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Local runtime data (Docker volumes, backups, exports with data)
+data/
+backups/
+*.dump
+*.sql.gz
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+__pycache__/
