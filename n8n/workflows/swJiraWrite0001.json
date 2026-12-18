@@ -1,0 +1,271 @@
+{
+  "updatedAt": "2026-12-18T16:19:38.346Z",
+  "createdAt": "2026-12-18T16:19:38.346Z",
+  "id": "swJiraWrite0001",
+  "name": "SW-Jira write (dry-run aware, idempotent)",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-jira-write",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "cdb18023-2050-5848-a1ce-b965b2699212",
+      "name": "Write request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "3e01217a-e047-58a3-b9e7-daf237eff94a"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.begin_jira_write($1::jsonb) as w",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.body)] }}"
+        }
+      },
+      "id": "447d103f-b4db-564e-b1c1-4d30ca8ef726",
+      "name": "Begin write",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.w.should_send ? 1 : 0 }}"
+      },
+      "id": "2da2b61e-6a20-5b92-92e1-1b910b3b4f84",
+      "name": "Send to Jira?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const w = $('Begin write').first().json.w;\nreturn [{ json: { ...w, sent: false, note: w.mode === 'dry_run' ? 'dry_run: recorded in sdlc.jira_writes, not sent' : 'already done before' } }];"
+      },
+      "id": "f1520a77-9311-5cea-9b95-c4302a6d02e9",
+      "name": "Not sent (dry run or done before)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ $('Write request').first().json.body.payload.method }}",
+        "url": "={{ $env.JIRA_BASE_URL }}{{ $('Write request').first().json.body.payload.path }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Write request').first().json.body.payload.body || {}) }}"
+      },
+      "id": "aa215fc9-1890-5523-90a3-2ae7d7942ff6",
+      "name": "Jira API call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        100
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "swJiraAli000001",
+          "name": "Jira (Ali)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json || {};\nconst w = $('Begin write').first().json.w;\nconst failed = j.error !== undefined && !j.id && !j.key;\nconst resultKey = j.key || (j.id ? String(j.id) : null);\nreturn [{ json: { id: w.id, status: failed ? 'failed' : 'done', result_key: resultKey,\n                  error: failed ? JSON.stringify(j.error).slice(0, 3000) : null } }];"
+      },
+      "id": "f0804f53-8a3a-5e3d-a851-c91e97d23332",
+      "name": "Read Jira answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.finish_jira_write($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "d011e67e-b276-5b75-84d8-60d97cc26edc",
+      "name": "Finish write",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json.r;\nif (r.status === 'failed') throw new Error('Jira write failed: ' + JSON.stringify($('Read Jira answer').first().json.error));\nreturn [{ json: { ...r, sent: true, mode: 'live' } }];"
+      },
+      "id": "a68275c0-e017-539a-bac9-6fb3401edbc0",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Write request": {
+      "main": [
+        [
+          {
+            "node": "Begin write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Begin write": {
+      "main": [
+        [
+          {
+            "node": "Send to Jira?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Jira?": {
+      "main": [
+        [
+          {
+            "node": "Not sent (dry run or done before)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Jira API call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jira API call": {
+      "main": [
+        [
+          {
+            "node": "Read Jira answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Jira answer": {
+      "main": [
+        [
+          {
+            "node": "Finish write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finish write": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "swErrors0000001"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "4101a6b9-ef72-4b83-ac1d-8e8ac0cbead9",
+  "activeVersionId": "4101a6b9-ef72-4b83-ac1d-8e8ac0cbead9",
+  "versionCounter": 1,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T16:19:38.346Z",
+      "createdAt": "2026-12-18T16:19:38.346Z",
+      "role": "workflow:owner",
+      "workflowId": "swJiraWrite0001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T16:03:04.076Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Ali Khan <ali.khan@mystarwall.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

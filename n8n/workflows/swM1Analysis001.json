@@ -1,0 +1,739 @@
+{
+  "updatedAt": "2026-12-18T18:11:32.547Z",
+  "createdAt": "2026-12-18T16:19:55.457Z",
+  "id": "swM1Analysis001",
+  "name": "SW-M1 Requirement analysis (M1 + M2 code search)",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m1",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "57a7bd21-1a54-51d2-a0fe-6c5f99ec5aec",
+      "name": "Start (POST sw-m1)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e036361b-cd8c-59b8-a43a-94e1b215d52e"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst key = String(b.key || '').trim().toUpperCase();\nif (!/^[A-Z][A-Z0-9]+-\\d{1,7}$/.test(key)) throw new Error(`Invalid story key '${key}'`);\n// optional, for re-running old stories: pin = { \"<repo>\": \"<commit sha>\" } reads that commit instead of the branch head\nconst pin = {};\nfor (const [repo, sha] of Object.entries(b.pin || {})) {\n  if (!/^[0-9a-f]{40}$/i.test(String(sha))) throw new Error(`pin for ${repo} must be the full 40-character commit id (CodeCommit does not accept short ids)`);\n  pin[repo] = String(sha);\n}\nreturn [{ json: { key, provider: String(b.provider || ''), pin } }];"
+      },
+      "id": "e5a17f76-06b5-5410-9d75-f13bd272b4ae",
+      "name": "Check input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.get_settings() as s",
+        "options": {
+          "queryReplacement": "={{ [] }}"
+        }
+      },
+      "id": "2caaed88-8732-522a-b044-570b0ad4dcf4",
+      "name": "Load settings",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        400,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.JIRA_BASE_URL }}/rest/api/3/issue/{{ $('Check input').first().json.key }}?fields=summary,description,labels,components,issuetype,status",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth"
+      },
+      "id": "3e395d57-37fe-54d2-a2b4-f8c663c793cf",
+      "name": "Jira: get story",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "swJiraAli000001",
+          "name": "Jira (Ali)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function adfToText(n) {\n  if (Array.isArray(n)) return n.map(adfToText).join('');\n  if (!n || typeof n !== 'object') return '';\n  const a = n.attrs || {}, c = adfToText(n.content || []);\n  switch (n.type) {\n    case 'text': {\n      let s = n.text || '';\n      for (const m of n.marks || []) if (m.type === 'link' && m.attrs && m.attrs.href && m.attrs.href !== s) s += ` <${m.attrs.href}>`;\n      return s;\n    }\n    case 'inlineCard': case 'blockCard': case 'embedCard': return `<${a.url}>`;\n    case 'heading': return `\\n${'#'.repeat(a.level || 1)} ${c.trim()}\\n`;\n    case 'paragraph': return c + '\\n';\n    case 'listItem': return '- ' + c.trim().replace(/\\n/g, '\\n  ') + '\\n';\n    case 'hardBreak': return '\\n';\n    case 'codeBlock': return '```\\n' + c + '\\n```\\n';\n    case 'tableRow': return '| ' + (n.content || []).map(x => adfToText(x).trim().replace(/\\n+/g, ' ')).join(' | ') + ' |\\n';\n    case 'table': return '\\n' + c + '\\n';\n    case 'mediaSingle': case 'mediaGroup': return c;\n    case 'media': return `[image${a.alt ? ': ' + a.alt : ''}]\\n`;\n    case 'rule': return '\\n---\\n';\n    case 'mention': return a.text || '@someone';\n    case 'emoji': return a.text || '';\n    case 'status': return `[${a.text || ''}]`;\n    default: return c;\n  }\n}\n\nconst issue = $input.first().json;\nconst settings = $('Load settings').first().json.s;\nconst input = $('Check input').first().json;\nconst f = issue.fields || {};\nconst type = (f.issuetype || {}).name || '';\nconst allowed = String(settings.trigger_issue_types || 'Story').split(',').map(s => s.trim().toLowerCase());\nif (!allowed.includes(type.toLowerCase())) throw new Error(`${issue.key} is a ${type}; only ${allowed.join('/')} are processed`);\n\nconst description = adfToText(f.description || {}).replace(/\\n{3,}/g, '\\n\\n').trim();\n// Acceptance criteria live inside the description (\"# 4. Acceptance criteria\"); take that section.\nfunction section(text, re) {\n  const lines = text.split('\\n'); let start = -1, level = 0;\n  for (let i = 0; i < lines.length; i++) {\n    const m = lines[i].match(/^(#+)\\s*(.*)$/);\n    if (start < 0 && m && re.test(m[2])) { start = i + 1; level = m[1].length; continue; }\n    if (start >= 0 && m && m[1].length <= level) return lines.slice(start, i).join('\\n').trim();\n  }\n  return start >= 0 ? lines.slice(start).join('\\n').trim() : '';\n}\nconst acceptance = section(description, /^(\\d+\\.\\s*)?acceptance criteria/i);\nconst figma = [...new Set((description.match(/https?:\\/\\/(?:www\\.)?figma\\.com\\/[^\\s>)\\]|]+/g) || []))];\nconst code = (f.summary.match(/^([A-Z]{2,4}-\\d{1,3})\\s*:/) || [])[1] || '';\nconst labels = f.labels || [];\nconst sprint = labels.find(l => /^(january|february|march|april|may|june|july|august|september|october|november|december)$/i.test(l)) || null;\nreturn [{ json: {\n  key: issue.key, title: f.summary, description, acceptance_criteria: acceptance,\n  labels, components: (f.components || []).map(c => c.name), issue_type: type, status: (f.status || {}).name,\n  story_code: code, figma_links: figma, sprint_label: sprint, provider: input.provider,\n} }];"
+      },
+      "id": "5da9eaae-c6be-5ba0-9b25-3f1fed10e63c",
+      "name": "Parse story",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_story($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $json.key, title: $json.title, sprint_label: $json.sprint_label, snapshot: $json })] }}"
+        }
+      },
+      "id": "f0c750b0-92ca-5f10-8267-04b08dd9d442",
+      "name": "Save story",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1000,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GATEWAY_URL }}/choose-repos",
+        "options": {
+          "timeout": 180000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $('Parse story').first().json.key, title: $('Parse story').first().json.title, description: $('Parse story').first().json.description, labels: $('Parse story').first().json.labels, components: $('Parse story').first().json.components, provider: $('Parse story').first().json.provider }) }}"
+      },
+      "id": "d8f9daa1-a594-5845-a4a6-25aa24d214c7",
+      "name": "Gateway: choose repos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_repo_choice($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $('Parse story').first().json.key, response: $json, status: 'ok', execution: $execution.id })] }}"
+        }
+      },
+      "id": "41f101b8-e7b5-59f8-be9c-dbd45f80f6e0",
+      "name": "Save repo choice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1400,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Parse story').first().json;\nconst choice = $('Gateway: choose repos').first().json;\nif (!(choice.repos || []).length && !Object.keys($('Check input').first().json.pin || {}).length) throw new Error('No repository was chosen for ' + p.key);\nconst pin = $('Check input').first().json.pin || {};\n// re-run on old code: search exactly the pinned repos at the pinned commits (the AI choice is still saved for comparison)\nconst repos = Object.keys(pin).length ? Object.keys(pin) : choice.repos.map(r => r.repo);\nreturn repos.map(repo => ({ json: { key: p.key, repo, branch: pin[repo] || '', title: p.title, description: p.description } }));"
+      },
+      "id": "b569ce0c-e441-5419-9cce-f4e6bc70a1db",
+      "name": "One item per repo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CODE_FINDER_URL }}",
+        "options": {
+          "timeout": 330000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ repo: $json.repo, branch: $json.branch, key: $json.key, title: $json.title, description: $json.description }) }}"
+      },
+      "id": "2da54298-e3dc-51f2-841b-d332b0b9fe1b",
+      "name": "Code finder (Lambda, per repo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const reqs = $('One item per repo').all();\nreturn $input.all().map((it, i) => {\n  const j = it.json || {}; const req = reqs[i].json;\n  const failed = j.error !== undefined || !j.commit;\n  let err = null;\n  if (failed) err = typeof j.error === 'string' ? j.error : ((j.error && (j.error.message || j.error.description)) || JSON.stringify(j).slice(0, 500));\n  return { json: { key: req.key, repo: req.repo, status: failed ? 'error' : 'ok', response: failed ? null : j,\n                   error: err, execution: $execution.id } };\n});"
+      },
+      "id": "eea43267-438a-578c-8f1e-df18ebd15432",
+      "name": "Pair results with repos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_findings($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}",
+          "queryBatching": "independently"
+        }
+      },
+      "id": "290f43d6-9e46-5329-b723-4aada079b0a3",
+      "name": "Save findings",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function combineFindings(choice, results) {\n  const reasons = Object.fromEntries((choice.repos || []).map(r => [r.repo, r]));\n  const ok = results.filter(r => r.status === 'ok');\n  return {\n    source: choice.source || 'ai',\n    repo: ok.map(r => r.repo).join(', '),\n    repos: results.map(r => ({\n      repo: r.repo, status: r.status, error: r.error || null,\n      branch: r.response ? r.response.branch : null, commit: r.response ? r.response.commit : null,\n      summary: r.response ? (r.response.summary || '') : '',\n      reason: (reasons[r.repo] || {}).reason || '', confidence: (reasons[r.repo] || {}).confidence || '',\n    })),\n    summary: ok.map(r => `[${r.repo}] ${r.response.summary || ''}`).join('\\n'),\n    relevant_files: ok.flatMap(r => (r.response.relevant_files || []).map(f => ({ repo: r.repo, ...f }))),\n    unknowns: [\n      ...ok.flatMap(r => (r.response.unknowns || []).map(u => `[${r.repo}] ${u}`)),\n      ...results.filter(r => r.status !== 'ok').map(r => `[${r.repo}] Code search failed: ${r.error}`),\n    ],\n    files_read: ok.flatMap(r => r.response.files_read || []),\n  };\n}\n\nconst choice = $('Gateway: choose repos').first().json;\nconst results = $('Pair results with repos').all().map(i => i.json);\nif (!results.some(r => r.status === 'ok')) throw new Error('Code search failed for every repository: ' + results.map(r => r.error).join(' | '));\nreturn [{ json: { code_findings: combineFindings(choice, results) } }];"
+      },
+      "id": "e349e711-828a-50d7-80a3-905ff9b70458",
+      "name": "Combine findings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GATEWAY_URL }}/analyze-requirement",
+        "options": {
+          "timeout": 300000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $('Parse story').first().json.key, title: $('Parse story').first().json.title, description: $('Parse story').first().json.description, acceptance_criteria: $('Parse story').first().json.acceptance_criteria, code_findings: $json.code_findings, provider: $('Parse story').first().json.provider }) }}"
+      },
+      "id": "1735f745-b2db-5663-8704-0651776f0aca",
+      "name": "Gateway: analyze requirement",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_analysis($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $('Parse story').first().json.key, response: $json, status: 'ok', code_findings: $('Combine findings').first().json.code_findings, execution: $execution.id })] }}"
+        }
+      },
+      "id": "59be03de-3fb8-596c-8a06-94e9db8a3ba7",
+      "name": "Save analysis",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2800,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $('Load settings').first().json.s;\nif (String(s.teams_notify) !== 'true') return [];\nconst p = $('Parse story').first().json;\nconst res = $('Gateway: analyze requirement').first().json;\nconst a = res.analysis; const saved = $('Save analysis').first().json.r;\nconst cf = $('Combine findings').first().json.code_findings;\nconst review = `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`;\nconst jira = `${$env.JIRA_BASE_URL}/browse/${p.key}`;\nconst ready = { ready: 'Ready', needs_clarification: 'Needs clarification', not_ready: 'Not ready' }[a.readiness] || a.readiness;\nconst card = { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n  $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n  body: [\n    { type: 'TextBlock', text: `M1 analysis ready for review: ${p.key}`, weight: 'Bolder', size: 'Medium', wrap: true },\n    { type: 'TextBlock', text: p.title, wrap: true, isSubtle: true },\n    { type: 'FactSet', facts: [\n      { title: 'Readiness', value: ready },\n      { title: 'Repos', value: cf.repos.map(r => r.repo + (r.status === 'ok' ? '' : ' (search failed)')).join(', ') || 'none' },\n      { title: 'Relevant files', value: String(cf.relevant_files.length) },\n      { title: 'Questions', value: String((a.questions || []).length) },\n      { title: 'Version', value: 'v' + saved.version },\n    ] },\n    { type: 'TextBlock', text: a.summary, wrap: true },\n    { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },\n  ],\n  actions: [\n    { type: 'Action.OpenUrl', title: 'Review and approve', url: review },\n    { type: 'Action.OpenUrl', title: 'Open in Jira', url: jira },\n  ],\n} }] };\nreturn [{ json: { card } }];"
+      },
+      "id": "a2370248-9a70-58c3-9497-8b43d513cb2a",
+      "name": "Teams message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TEAMS_WEBHOOK_URL }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}"
+      },
+      "id": "e018062d-e53b-5a83-996c-b91c4b070add",
+      "name": "Teams: ask for review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3200,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m1-publish",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "5fbd36ae-e2d0-5018-bab3-ae35f5f0ea15",
+      "name": "Publish request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "6d4b1f5b-6733-50ff-b768-6bf57c06f0fa"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select to_jsonb(a) as a, (select model from sdlc.runs where id = a.run_id) as model, sdlc.get_settings() as settings from sdlc.analyses a where a.id = $1 and a.status = 'approved'",
+        "options": {
+          "queryReplacement": "={{ [ $json.body.subject_id ] }}"
+        }
+      },
+      "id": "815febbc-006a-5fe9-a27a-d0b063dcf7f6",
+      "name": "Load approved analysis",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        200,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const T = (text, marks) => ({ type: 'text', text: String(text), ...(marks ? { marks } : {}) });\nconst strong = (t) => T(t, [{ type: 'strong' }]);\nconst codeT = (t) => T(t, [{ type: 'code' }]);\nconst link = (t, href) => T(t, [{ type: 'link', attrs: { href } }]);\nconst card = (url) => ({ type: 'inlineCard', attrs: { url } });\nconst inl = (parts) => (Array.isArray(parts) ? parts : [parts]).filter(p => p !== '' && p != null)\n                         .map(p => typeof p === 'string' ? T(p) : p);\nconst H = (level, parts) => ({ type: 'heading', attrs: { level }, content: inl(parts) });\nconst P = (parts) => ({ type: 'paragraph', content: inl(parts) });\nconst UL = (items) => ({ type: 'bulletList', content: items.map(i => ({ type: 'listItem', content: [P(i)] })) });\nconst RULE = { type: 'rule' };\nconst DOC = (blocks) => ({ type: 'doc', version: 1, content: blocks.filter(Boolean) });\nconst listOrNone = (arr) => (arr && arr.length) ? UL(arr.map(String)) : P('None.');\n\nconst row = $input.first().json;\nconst a = row.a.analysis, cf = row.a.code_findings || {}, key = row.a.jira_key;\nconst ev = $('Publish request').first().json.body;\nconst base = $env.JIRA_BASE_URL;\nconst ready = { ready: 'Ready', needs_clarification: 'Needs clarification', not_ready: 'Not ready' }[a.readiness] || a.readiness;\nconst repos = cf.repos || [];\nconst okRepos = repos.filter(r => r.status === 'ok');\nconst pins = okRepos.map(r => `${r.repo}@${String(r.commit || '').slice(0, 7)}`).join(', ');\nconst blocks = [\n  H(2, ['AI requirement analysis – ', card(`${base}/browse/${key}`)]),\n  P([strong('Readiness: '), ready]),\n  H(3, 'Summary'), P(a.summary),\n  H(3, 'Repositories'),\n  repos.length ? UL(repos.map(r => [`${r.repo} (branch ${r.branch || '?'}) - `,\n     cf.source === 'jira' ? 'chosen in Jira' : 'chosen by AI, please check', `: ${r.reason || ''}`,\n     r.status === 'ok' ? '' : ` (code search failed: ${r.error})`])) : P('None.'),\n  H(3, `Relevant code${pins ? ' (' + pins + ')' : ''}`),\n  ...okRepos.filter(r => r.summary).map(r => P([strong(`[${r.repo}] `), r.summary])),\n  (cf.relevant_files || []).length ? UL(cf.relevant_files.map(f => [`[${f.repo}] `, codeT(f.path),\n     ` (lines ${f.lines || '?'}) – ${f.role || 'file'}, ${f.confidence || 'high'} confidence: ${f.reason || ''}`])) : P('No relevant files were confirmed.'),\n  H(3, 'Not found in the code / unknowns'), listOrNone(cf.unknowns),\n  H(3, 'Unclear or missing in the ticket'), listOrNone(a.ambiguities),\n  H(3, 'Suggested acceptance criteria'), listOrNone(a.proposed_acceptance_criteria),\n  H(3, 'Risks'), listOrNone(a.risks),\n  H(3, 'Questions for the requester'), listOrNone(a.questions),\n  RULE,\n  P(`Draft generated by AI (${row.model || 'unknown model'}). Reviewed and approved by ${ev.actor}.` +\n    (pins ? ` Code references are from ${okRepos.map(r => r.repo).join(', ')} at ${pins}.` : '')),\n];\nconst doc = DOC(blocks);\nconst v = row.a.version;\nreturn [{ json: {\n  comment: { key, kind: 'comment', idempotency_key: `${key}:m1:analysis-v${v}:comment`,\n             payload: { method: 'POST', path: `/rest/api/3/issue/${key}/comment`, body: { body: doc } } },\n  labels: { key, kind: 'label', idempotency_key: `${key}:m1:analysis-v${v}:labels`,\n            payload: { method: 'PUT', path: `/rest/api/3/issue/${key}`,\n                       body: { update: { labels: [{ add: row.settings.done_label }, { remove: row.settings.trigger_label }] } } } },\n  next: { key },\n} }];"
+      },
+      "id": "16057f27-6ea4-5b5b-95a5-2083a282663e",
+      "name": "Build Jira comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.comment) }}"
+      },
+      "id": "53af534c-caaf-5523-a410-bcac68d21a49",
+      "name": "Post comment (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Jira comment').first().json.labels) }}"
+      },
+      "id": "ba744534-ab77-5158-84a2-e896e717b7c0",
+      "name": "Swap labels (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-m3",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Jira comment').first().json.next) }}"
+      },
+      "id": "1c414934-5b82-5cab-9d5d-1fc63c4f154e",
+      "name": "Start M3 design",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Start (POST sw-m1)": {
+      "main": [
+        [
+          {
+            "node": "Check input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check input": {
+      "main": [
+        [
+          {
+            "node": "Load settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load settings": {
+      "main": [
+        [
+          {
+            "node": "Jira: get story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jira: get story": {
+      "main": [
+        [
+          {
+            "node": "Parse story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse story": {
+      "main": [
+        [
+          {
+            "node": "Save story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save story": {
+      "main": [
+        [
+          {
+            "node": "Gateway: choose repos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway: choose repos": {
+      "main": [
+        [
+          {
+            "node": "Save repo choice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save repo choice": {
+      "main": [
+        [
+          {
+            "node": "One item per repo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per repo": {
+      "main": [
+        [
+          {
+            "node": "Code finder (Lambda, per repo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code finder (Lambda, per repo)": {
+      "main": [
+        [
+          {
+            "node": "Pair results with repos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pair results with repos": {
+      "main": [
+        [
+          {
+            "node": "Save findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save findings": {
+      "main": [
+        [
+          {
+            "node": "Combine findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine findings": {
+      "main": [
+        [
+          {
+            "node": "Gateway: analyze requirement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway: analyze requirement": {
+      "main": [
+        [
+          {
+            "node": "Save analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save analysis": {
+      "main": [
+        [
+          {
+            "node": "Teams message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teams message": {
+      "main": [
+        [
+          {
+            "node": "Teams: ask for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish request": {
+      "main": [
+        [
+          {
+            "node": "Load approved analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load approved analysis": {
+      "main": [
+        [
+          {
+            "node": "Build Jira comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Jira comment": {
+      "main": [
+        [
+          {
+            "node": "Post comment (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post comment (via Jira writer)": {
+      "main": [
+        [
+          {
+            "node": "Swap labels (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Swap labels (via Jira writer)": {
+      "main": [
+        [
+          {
+            "node": "Start M3 design",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "swErrors0000001"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "b33008ab-0c17-43cd-9ec0-ca358183d305",
+  "activeVersionId": "b33008ab-0c17-43cd-9ec0-ca358183d305",
+  "versionCounter": 4,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T16:19:55.457Z",
+      "createdAt": "2026-12-18T16:19:55.457Z",
+      "role": "workflow:owner",
+      "workflowId": "swM1Analysis001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T16:03:04.076Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Ali Khan <ali.khan@mystarwall.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

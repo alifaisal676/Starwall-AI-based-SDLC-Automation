@@ -47,7 +47,7 @@ services:
       N8N_HOST: localhost
       N8N_PORT: 5678
       N8N_PROTOCOL: http
-      WEBHOOK_URL: http://localhost:5678/
+      N8N_WEBHOOK_URL: http://localhost:5678/
       N8N_SECURE_COOKIE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
@@ -63,6 +63,8 @@ services:
       JIRA_BASE_URL: ${JIRA_BASE_URL}
       JIRA_PROJECT_KEY: ${JIRA_PROJECT_KEY}
       KROKI_URL: ${KROKI_URL:-https://kroki.io}
+      TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL}         # secret-ish: used only by the HTTP node that notifies Teams
+      N8N_PUBLIC_URL: http://localhost:5678           # base for review links sent to Teams
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n:/backup                              # workflow exports land in ./n8n/workflows

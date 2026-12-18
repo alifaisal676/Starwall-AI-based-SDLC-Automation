@@ -1,0 +1,118 @@
+{
+  "updatedAt": "2026-12-18T16:19:21.657Z",
+  "createdAt": "2026-12-18T16:19:21.657Z",
+  "id": "swErrors0000001",
+  "name": "SW-Errors (alert to Teams)",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c2e861d3-11b1-50ec-a387-d6bc6c351655",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\nconst wfName = (e.workflow && e.workflow.name) || 'unknown workflow';\nconst msg = (e.execution && e.execution.error && e.execution.error.message) || 'unknown error';\nconst node = (e.execution && e.execution.lastNodeExecuted) || '';\nconst url = `${$env.N8N_PUBLIC_URL}/workflow/${e.workflow && e.workflow.id}/executions/${e.execution && e.execution.id}`;\nreturn [{ json: { card: { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n  $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n  body: [\n    { type: 'TextBlock', text: `⚠️ n8n workflow failed: ${wfName}`, weight: 'Bolder', wrap: true, color: 'Attention' },\n    { type: 'TextBlock', text: `Step: ${node}\\n\\n${msg}`.slice(0, 1500), wrap: true },\n  ],\n  actions: [{ type: 'Action.OpenUrl', title: 'Open the execution (local)', url }],\n} }] } } }];"
+      },
+      "id": "29267fee-8756-51fe-8496-a8e9e234ee19",
+      "name": "Build alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TEAMS_WEBHOOK_URL }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}"
+      },
+      "id": "302f69a4-06d1-54b9-a64e-2a20b9bc5564",
+      "name": "Teams: alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Build alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert": {
+      "main": [
+        [
+          {
+            "node": "Teams: alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "177a07c7-54b1-4d60-a182-c20895fd172a",
+  "activeVersionId": "177a07c7-54b1-4d60-a182-c20895fd172a",
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T16:19:21.657Z",
+      "createdAt": "2026-12-18T16:19:21.657Z",
+      "role": "workflow:owner",
+      "workflowId": "swErrors0000001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T16:03:04.076Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Ali Khan <ali.khan@mystarwall.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

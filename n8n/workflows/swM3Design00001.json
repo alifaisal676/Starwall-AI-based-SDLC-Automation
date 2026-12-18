@@ -1,0 +1,718 @@
+{
+  "updatedAt": "2026-12-18T16:51:46.886Z",
+  "createdAt": "2026-12-18T16:24:04.076Z",
+  "id": "swM3Design00001",
+  "name": "SW-M3 System design",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m3",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "d69c4fdc-28a2-5051-a2b6-e63828416bef",
+      "name": "Start (POST sw-m3)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "1504a4d4-67ca-59e4-83fd-dd95e4b1aba4"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.design_context($1::jsonb) as c",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.body)] }}"
+        }
+      },
+      "id": "d23d6d72-c38f-5220-8e15-33cd07c07621",
+      "name": "Design context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.figma.com/v1/files/{{ $json.c.settings.figma_file_key || 'not-configured' }}?depth=2",
+        "options": {
+          "timeout": 120000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "45cb4b5c-817f-5855-9fac-58e2ab9738eb",
+      "name": "Figma: list sections",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swFigmaToken001",
+          "name": "Figma token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function storySectionIds(file, key) {\n  // sections named \"<code> · <KEY> · <name>\" on any page; there may be older copies\n  const re = new RegExp('(^|[^A-Z0-9-])' + key.replace('-', '\\\\-') + '([^0-9]|$)');\n  const ids = [];\n  for (const page of (file.document && file.document.children) || [])\n    for (const n of page.children || [])\n      if (['SECTION', 'FRAME'].includes(n.type) && re.test(n.name)) ids.push(n.id);\n  return ids.slice(0, 5);\n}\n\nfunction pickSection(nodesResponse) {\n  // prefer the copy that has a \"Story notes\" frame, then the one with most screens\n  const docs = Object.values((nodesResponse && nodesResponse.nodes) || {}).map(x => x && x.document).filter(Boolean);\n  const score = d => [(d.children || []).some(c => /^story notes/i.test(c.name)) ? 1 : 0, (d.children || []).length];\n  docs.sort((a, b) => { const x = score(a), y = score(b); return (y[0] - x[0]) || (y[1] - x[1]); });\n  return docs[0] || null;\n}\n\nfunction figmaText(section, fileKey, fileName, budget = 19000) {\n  const slug = encodeURIComponent((fileName || 'file').replace(/\\s+/g, '-'));\n  const link = id => `https://www.figma.com/design/${fileKey}/${slug}?node-id=${id.replace(':', '-')}`;\n  const box = n => n.absoluteBoundingBox || { x: 0, y: 0 };\n  const isImage = n => (n.fills || []).some(f => f.type === 'IMAGE');\n  const texts = (n, out = []) => {\n    if (n.visible === false) return out;\n    if (n.type === 'TEXT' && n.characters && n.characters.trim()) out.push({ t: n.characters.trim(), b: box(n) });\n    for (const c of n.children || []) texts(c, out);\n    return out;\n  };\n  const kids = (section.children || []).filter(c => c.visible !== false);\n  const labels = kids.filter(c => c.type === 'TEXT').map(c => c.characters || c.name);\n  const screens = kids.filter(c => ['FRAME', 'RECTANGLE', 'INSTANCE', 'GROUP', 'COMPONENT'].includes(c.type))\n    .sort((a, b) => (/^story notes/i.test(b.name) - /^story notes/i.test(a.name)) || a.name.localeCompare(b.name, 'en', { numeric: true }));\n  const heads = screens.map(s => `## Screen: ${s.name}\\nFigma link: ${link(s.id)}\\n`);\n  const fixed = heads.join('\\n').length + 300 + labels.join('; ').length;\n  const share = Math.max(150, Math.floor((budget - fixed) / Math.max(1, screens.length)));\n  const blocks = screens.map((s, i) => {\n    const t = texts(s).sort((a, b) => (Math.round(a.b.y / 8) - Math.round(b.b.y / 8)) || (a.b.x - b.b.x));\n    const seen = new Set(), lines = [];\n    for (const x of t) { const v = x.t.replace(/\\s+/g, ' '); if (!seen.has(v)) { seen.add(v); lines.push(v); } }\n    let body = lines.join(' | ');\n    if (!body) body = isImage(s) || texts(s).length === 0\n      ? '(This screen is a pasted image: its text cannot be read. Use the screen name only.)' : '';\n    if (body.length > share) body = body.slice(0, share - 3) + '...';\n    return heads[i] + body;\n  });\n  const head = `Figma section: ${section.name}` + (labels.length ? `\\nSection labels: ${labels.join('; ')}` : '');\n  return { text: [head, ...blocks].join('\\n\\n').slice(0, budget), screens: screens.length,\n           image_screens: blocks.filter(b => b.includes('pasted image')).length };\n}\n\nconst c = $('Design context').first().json.c, f = $input.first().json;\nconst ids = (c.settings.figma_file_key && f.document) ? storySectionIds(f, c.key) : [];\nreturn [{ json: { ids, file_name: f.name || '', note: f.document ? '' : 'Figma file not read: ' + JSON.stringify(f.error || f).slice(0, 200) } }];"
+      },
+      "id": "2159fc2e-d2de-5875-9880-6e5f28f47075",
+      "name": "Find story section",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.ids.length ? 1 : 0 }}"
+      },
+      "id": "093a7001-8d33-59a8-a312-faf2eda2332b",
+      "name": "Has Figma section?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.figma.com/v1/files/{{ $('Design context').first().json.c.settings.figma_file_key }}/nodes?ids={{ $json.ids.join(',') }}",
+        "options": {
+          "timeout": 180000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "07f64819-570e-5492-8161-6215464c068f",
+      "name": "Figma: read section",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swFigmaToken001",
+          "name": "Figma token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function storySectionIds(file, key) {\n  // sections named \"<code> · <KEY> · <name>\" on any page; there may be older copies\n  const re = new RegExp('(^|[^A-Z0-9-])' + key.replace('-', '\\\\-') + '([^0-9]|$)');\n  const ids = [];\n  for (const page of (file.document && file.document.children) || [])\n    for (const n of page.children || [])\n      if (['SECTION', 'FRAME'].includes(n.type) && re.test(n.name)) ids.push(n.id);\n  return ids.slice(0, 5);\n}\n\nfunction pickSection(nodesResponse) {\n  // prefer the copy that has a \"Story notes\" frame, then the one with most screens\n  const docs = Object.values((nodesResponse && nodesResponse.nodes) || {}).map(x => x && x.document).filter(Boolean);\n  const score = d => [(d.children || []).some(c => /^story notes/i.test(c.name)) ? 1 : 0, (d.children || []).length];\n  docs.sort((a, b) => { const x = score(a), y = score(b); return (y[0] - x[0]) || (y[1] - x[1]); });\n  return docs[0] || null;\n}\n\nfunction figmaText(section, fileKey, fileName, budget = 19000) {\n  const slug = encodeURIComponent((fileName || 'file').replace(/\\s+/g, '-'));\n  const link = id => `https://www.figma.com/design/${fileKey}/${slug}?node-id=${id.replace(':', '-')}`;\n  const box = n => n.absoluteBoundingBox || { x: 0, y: 0 };\n  const isImage = n => (n.fills || []).some(f => f.type === 'IMAGE');\n  const texts = (n, out = []) => {\n    if (n.visible === false) return out;\n    if (n.type === 'TEXT' && n.characters && n.characters.trim()) out.push({ t: n.characters.trim(), b: box(n) });\n    for (const c of n.children || []) texts(c, out);\n    return out;\n  };\n  const kids = (section.children || []).filter(c => c.visible !== false);\n  const labels = kids.filter(c => c.type === 'TEXT').map(c => c.characters || c.name);\n  const screens = kids.filter(c => ['FRAME', 'RECTANGLE', 'INSTANCE', 'GROUP', 'COMPONENT'].includes(c.type))\n    .sort((a, b) => (/^story notes/i.test(b.name) - /^story notes/i.test(a.name)) || a.name.localeCompare(b.name, 'en', { numeric: true }));\n  const heads = screens.map(s => `## Screen: ${s.name}\\nFigma link: ${link(s.id)}\\n`);\n  const fixed = heads.join('\\n').length + 300 + labels.join('; ').length;\n  const share = Math.max(150, Math.floor((budget - fixed) / Math.max(1, screens.length)));\n  const blocks = screens.map((s, i) => {\n    const t = texts(s).sort((a, b) => (Math.round(a.b.y / 8) - Math.round(b.b.y / 8)) || (a.b.x - b.b.x));\n    const seen = new Set(), lines = [];\n    for (const x of t) { const v = x.t.replace(/\\s+/g, ' '); if (!seen.has(v)) { seen.add(v); lines.push(v); } }\n    let body = lines.join(' | ');\n    if (!body) body = isImage(s) || texts(s).length === 0\n      ? '(This screen is a pasted image: its text cannot be read. Use the screen name only.)' : '';\n    if (body.length > share) body = body.slice(0, share - 3) + '...';\n    return heads[i] + body;\n  });\n  const head = `Figma section: ${section.name}` + (labels.length ? `\\nSection labels: ${labels.join('; ')}` : '');\n  return { text: [head, ...blocks].join('\\n\\n').slice(0, budget), screens: screens.length,\n           image_screens: blocks.filter(b => b.includes('pasted image')).length };\n}\n\nconst c = $('Design context').first().json.c, found = $('Find story section').first().json;\nconst section = found.ids.length ? pickSection($input.first().json) : null;\nif (!section) return [{ json: { figma_text: '', figma: { screens: 0, note: found.note || 'No Figma section named after ' + c.key } } }];\nconst r = figmaText(section, c.settings.figma_file_key, found.file_name);\nreturn [{ json: { figma_text: r.text, figma: { section: section.name, screens: r.screens, image_screens: r.image_screens, chars: r.text.length } } }];"
+      },
+      "id": "07548d56-fcff-5ef3-a83b-7bfa38ea41a6",
+      "name": "Figma to text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GATEWAY_URL }}/generate-design",
+        "options": {
+          "timeout": 300000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $('Design context').first().json.c.key, title: $('Design context').first().json.c.title, description: $('Design context').first().json.c.snapshot.description, acceptance_criteria: $('Design context').first().json.c.snapshot.acceptance_criteria, analysis: $('Design context').first().json.c.analysis, code_findings: $('Design context').first().json.c.code_findings, figma: $json.figma_text, previous_design: $('Design context').first().json.c.previous_design, reviewer_notes: $('Design context').first().json.c.reviewer_notes, provider: $('Design context').first().json.c.snapshot.provider || '' }) }}"
+      },
+      "id": "688071c6-3041-56f9-8131-821bb1a66b1a",
+      "name": "Gateway: generate design",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_design($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $('Design context').first().json.c.key, analysis_id: $('Design context').first().json.c.analysis_id, repos: $('Design context').first().json.c.repos, response: $json, status: 'ok', figma_text: $('Figma to text').first().json.figma_text, reviewer_notes: $('Design context').first().json.c.reviewer_notes, execution: $execution.id })] }}"
+        }
+      },
+      "id": "ffcb9ff5-106a-54a9-9fb5-00dc1663a194",
+      "name": "Save design",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {\n  return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n    body: [\n      { type: 'TextBlock', text: title, weight: 'Bolder', size: 'Medium', wrap: true },\n      { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },\n      { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },\n      ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),\n      { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },\n    ],\n    actions: [\n      { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },\n      { type: 'Action.OpenUrl', title: 'Open in Jira', url: jiraUrl },\n    ],\n  } }] };\n}\n\nconst s = $('Design context').first().json.c.settings;\nif (String(s.teams_notify) !== 'true') return [];\nconst c = $('Design context').first().json.c;\nconst res = $('Gateway: generate design').first().json; const d = res.design;\nconst saved = $('Save design').first().json.r;\nconst card = teamsCard(`M3 system design ready for review: ${c.key} (v${saved.version})`, c.title, [\n  ['Files', `${d.changes.length} (${d.changes.filter(x => x.change === 'new').length} new)`],\n  ['API endpoints', d.api_contracts.length], ['Open questions', d.open_questions.length],\n  ['Figma screens', $('Figma to text').first().json.figma.screens || 'none'], ['Checks / warnings', (res.warnings || []).length], ['Revision', c.reviewer_notes ? 'yes, with reviewer notes' : 'no'],\n], d.overview, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);\nreturn [{ json: { card } }];"
+      },
+      "id": "fa6a134c-4f12-5bdb-b17b-a3ac216b456a",
+      "name": "Teams message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TEAMS_WEBHOOK_URL }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}"
+      },
+      "id": "645ddfab-459a-59bf-801f-bd21c26fb931",
+      "name": "Teams: ask for review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m3-publish",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "ebfc6a23-d6a7-59e2-ab1f-4dcdbe457de3",
+      "name": "Publish request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "c4dc711c-73a9-58d5-b7ad-d6a81b9e6a56"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select jsonb_build_object('id', d.id, 'key', d.jira_key, 'version', d.version, 'design', d.design, 'warnings', d.warnings, 'title', s.title, 'model', r.model, 'settings', sdlc.get_settings(), 'source', (select string_agg(x->>'repo' || ' @ ' || left(x->>'commit', 7), ', ') from sdlc.analyses a, jsonb_array_elements(a.code_findings->'repos') x where a.id = d.analysis_id and x->>'status' = 'ok')) as r from sdlc.designs d join sdlc.stories s on s.jira_key = d.jira_key left join sdlc.runs r on r.id = d.run_id where d.id = $1 and d.status = 'approved'",
+        "options": {
+          "queryReplacement": "={{ [ $json.body.subject_id ] }}"
+        }
+      },
+      "id": "9bc863f4-9c24-54d5-89c9-4e0519391352",
+      "name": "Load approved design",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json.r;\nconst d = r.design, key = r.key, v = r.version;\nconst today = new Date().toISOString().slice(0, 10);\nconst bl = (arr) => (arr && arr.length) ? arr.map(x => `- ${x}`).join('\\n') : '- None';\nconst head = (title) => `# ${key} – ${title}\\n\\n| | |\\n|---|---|\\n| Story | ${r.title.replace(/\\|/g, '/')} |\\n| Design version | v${v} |\\n| Status | Pending architect approval |\\n| Based on code | ${r.source || '-'} |\\n| Generated | ${today} by AI (${r.model || '-'}) |\\n`;\nconst spec = head('Specification') + `\n## Overview\n${d.overview}\n\n## Scope\n### In scope\n${bl(d.scope_in)}\n\n### Out of scope\n${bl(d.scope_out)}\n\n## Acceptance criteria\n${bl(d.acceptance_criteria)}\n\n## API contracts\n${(d.api_contracts || []).length ? d.api_contracts.map(c => `### ${c.method} ${c.path}\\n${c.description}\\n\\n- Auth: ${c.auth}\\n- Request: ${c.request}\\n- Response: ${c.response}\\n- Errors: ${c.errors}`).join('\\n\\n') : 'No API changes.'}\n\n## Data model\n${(d.data_model || []).length ? d.data_model.map(m => `- **${m.name}** (${m.change}): ${m.details}`).join('\\n') : 'No data model changes.'}\n\n## Assumptions\n${bl(d.assumptions)}\n\n## Open questions\n${bl(d.open_questions)}\n`;\nconst plan = head('Implementation plan') + `\n## Files\n| Repo | File | Change | What |\n|---|---|---|---|\n${(d.changes || []).map(c => `| ${c.repo} | \\`${c.path}\\` | ${c.change} | ${String(c.description).replace(/\\|/g, '/').replace(/\\n/g, ' ')} |`).join('\\n')}\n\n## Steps\n${(d.implementation_steps || []).map((x, i) => `${i + 1}. ${x}`).join('\\n')}\n\n## Test strategy\n${bl(d.test_strategy)}\n\n## Risks\n| Risk | Mitigation |\n|---|---|\n${(d.risks || []).map(x => `| ${String(x.risk).replace(/\\|/g, '/')} | ${String(x.mitigation).replace(/\\|/g, '/')} |`).join('\\n')}\n${(r.warnings || []).length ? '\\n## Automatic checks\\n' + bl(r.warnings) + '\\n' : ''}`;\nconst diagrams = head('Diagrams') + `\n## Architecture\n\\`\\`\\`mermaid\n${d.architecture_diagram}\n\\`\\`\\`\n\n## Main request flow\n\\`\\`\\`mermaid\n${d.sequence_diagram}\n\\`\\`\\`\n`;\nreturn [\n  { json: { which: 'architecture', mermaid: d.architecture_diagram, docs: { 'spec.md': spec, 'plan.md': plan, 'diagrams.md': diagrams } } },\n  { json: { which: 'sequence', mermaid: d.sequence_diagram } },\n];"
+      },
+      "id": "432c73df-822d-5987-90e6-7a957aa70d86",
+      "name": "Render spec documents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.KROKI_URL }}/mermaid/svg",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.mermaid }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "191a5f3d-038e-58e2-94cd-251f0908fded",
+      "name": "Render diagram (Kroki)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Load approved design').first().json.r;\nconst docsItem = $('Render spec documents').first().json;\nconst rendered = $input.all();\nconst documents = { ...docsItem.docs };\nconst warnings = [];\nrendered.forEach((it, i) => {\n  const which = i === 0 ? 'architecture' : 'sequence';\n  const svg = typeof it.json.data === 'string' ? it.json.data : '';\n  if (svg.trim().startsWith('<svg') || svg.includes('<svg')) documents[`${which}.svg`] = svg;\n  else warnings.push(`${which} diagram could not be rendered by Kroki: ${JSON.stringify(it.json.error || it.json).slice(0, 300)}`);\n});\nconst live = r.settings.specs_write_mode === 'live';\nreturn [{ json: { live, warnings, design_id: r.id, request: {\n  key: r.key, version: r.version, approved_by: $('Publish request').first().json.body.actor,\n  design_version_id: r.id, source: r.source || '', model: r.model || '', documents } } }];"
+      },
+      "id": "1ee4b897-bb19-585c-9de8-20c1eedb6dfe",
+      "name": "Specs writer request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.live ? 1 : 0 }}"
+      },
+      "id": "208c4506-82dc-518c-8f1d-ea7aef320fe9",
+      "name": "Write to sw-specs?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SPECS_WRITER_URL }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}"
+      },
+      "id": "f7f18b3c-5261-5c12-a6cf-d3987c357e87",
+      "name": "Specs writer (Lambda)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        500
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const T = (text, marks) => ({ type: 'text', text: String(text), ...(marks ? { marks } : {}) });\nconst strong = (t) => T(t, [{ type: 'strong' }]);\nconst codeT = (t) => T(t, [{ type: 'code' }]);\nconst link = (t, href) => T(t, [{ type: 'link', attrs: { href } }]);\nconst card = (url) => ({ type: 'inlineCard', attrs: { url } });\nconst inl = (parts) => (Array.isArray(parts) ? parts : [parts]).filter(p => p !== '' && p != null)\n                         .map(p => typeof p === 'string' ? T(p) : p);\nconst H = (level, parts) => ({ type: 'heading', attrs: { level }, content: inl(parts) });\nconst P = (parts) => ({ type: 'paragraph', content: inl(parts) });\nconst UL = (items) => ({ type: 'bulletList', content: items.map(i => ({ type: 'listItem', content: [P(i)] })) });\nconst RULE = { type: 'rule' };\nconst DOC = (blocks) => ({ type: 'doc', version: 1, content: blocks.filter(Boolean) });\nconst listOrNone = (arr) => (arr && arr.length) ? UL(arr.map(String)) : P('None.');\n\nconst r = $('Load approved design').first().json.r;\nconst req = $('Specs writer request').first().json;\nlet specs = null;\nif (req.live) {\n  const w = $('Specs writer (Lambda)').first().json;\n  if (w.error || !w.folder) throw new Error('specs_writer failed: ' + JSON.stringify(w).slice(0, 500));\n  specs = w;\n}\nconst d = r.design, key = r.key, v = r.version;\nconst ev = $('Publish request').first().json.body;\nconst today = new Date().toISOString().slice(0, 10);\nconst blocks = [\n  H(3, `AI system design v${v}`), P(d.overview),\n  P(strong('Files:')), UL(d.changes.map(c => [`[${c.repo}] `, codeT(c.path), ` (${c.change})`])),\n  P(strong('Open questions:')), listOrNone(d.open_questions),\n  P(` Approved by ${ev.actor} on ${today}`),\n  specs ? P(['Full spec, plan and diagrams: ', `${specs.folder} in sw-specs `, link(specs.url, specs.url)])\n        : P('Full spec, plan and diagrams: not saved to sw-specs yet (specs write mode is dry_run).'),\n];\nreturn [{ json: {\n  specs: specs ? { design_id: r.id, folder: specs.folder, commit: specs.commit_id, url: specs.url } : { design_id: r.id },\n  comment: { key, kind: 'comment', idempotency_key: `${key}:m3:design-v${v}:comment`,\n             payload: { method: 'POST', path: `/rest/api/3/issue/${key}/comment`, body: { body: DOC(blocks) } } },\n  next: { key },\n} }];"
+      },
+      "id": "86f96510-b98a-5995-b72c-240da3919fd3",
+      "name": "Build Jira comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_specs_result($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.specs)] }}"
+        }
+      },
+      "id": "95c60546-6560-559f-80cb-62e76e0b5ddf",
+      "name": "Save specs result",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Jira comment').first().json.comment) }}"
+      },
+      "id": "af3742a4-a55f-589e-96b4-b31b5473bb14",
+      "name": "Post comment (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-m4",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Jira comment').first().json.next) }}"
+      },
+      "id": "be5af4fe-6553-5c82-a5dd-25adabb2a22b",
+      "name": "Start M4 task list",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Start (POST sw-m3)": {
+      "main": [
+        [
+          {
+            "node": "Design context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Design context": {
+      "main": [
+        [
+          {
+            "node": "Figma: list sections",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Figma: list sections": {
+      "main": [
+        [
+          {
+            "node": "Find story section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find story section": {
+      "main": [
+        [
+          {
+            "node": "Has Figma section?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Figma section?": {
+      "main": [
+        [
+          {
+            "node": "Figma to text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Figma: read section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Figma: read section": {
+      "main": [
+        [
+          {
+            "node": "Figma to text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Figma to text": {
+      "main": [
+        [
+          {
+            "node": "Gateway: generate design",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway: generate design": {
+      "main": [
+        [
+          {
+            "node": "Save design",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save design": {
+      "main": [
+        [
+          {
+            "node": "Teams message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teams message": {
+      "main": [
+        [
+          {
+            "node": "Teams: ask for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish request": {
+      "main": [
+        [
+          {
+            "node": "Load approved design",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load approved design": {
+      "main": [
+        [
+          {
+            "node": "Render spec documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render spec documents": {
+      "main": [
+        [
+          {
+            "node": "Render diagram (Kroki)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render diagram (Kroki)": {
+      "main": [
+        [
+          {
+            "node": "Specs writer request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Specs writer request": {
+      "main": [
+        [
+          {
+            "node": "Write to sw-specs?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write to sw-specs?": {
+      "main": [
+        [
+          {
+            "node": "Build Jira comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Specs writer (Lambda)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Specs writer (Lambda)": {
+      "main": [
+        [
+          {
+            "node": "Build Jira comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Jira comment": {
+      "main": [
+        [
+          {
+            "node": "Save specs result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save specs result": {
+      "main": [
+        [
+          {
+            "node": "Post comment (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post comment (via Jira writer)": {
+      "main": [
+        [
+          {
+            "node": "Start M4 task list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "swErrors0000001"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "7b346f46-590f-4621-8f8b-381ba0b35ded",
+  "activeVersionId": "7b346f46-590f-4621-8f8b-381ba0b35ded",
+  "versionCounter": 2,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T16:24:04.076Z",
+      "createdAt": "2026-12-18T16:24:04.076Z",
+      "role": "workflow:owner",
+      "workflowId": "swM3Design00001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T16:03:04.076Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Ali Khan <ali.khan@mystarwall.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

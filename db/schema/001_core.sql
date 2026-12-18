@@ -19,7 +19,8 @@ CREATE TABLE settings (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO settings (key, value, description) VALUES
-  ('trigger_label',  'December',    'Jira label that selects the sprint stories to process'),
+  ('trigger_label',  'ai-analyze',  'Jira label that selects stories to process (later the sprint label, e.g. December)'),
+  ('trigger_issue_types','Story',  'Comma list; the sprint label is also on Tasks/Bugs, so only these types are processed'),
   ('done_label',     'AI-analyzed', 'Label added after a story was processed (live mode only)'),
   ('jira_write_mode','dry_run',     'dry_run = record Jira writes only; live = really write to Jira'),
   ('teams_notify',   'true',        'Send approval requests to the Teams chat');

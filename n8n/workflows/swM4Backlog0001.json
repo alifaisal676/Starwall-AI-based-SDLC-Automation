@@ -1,0 +1,479 @@
+{
+  "updatedAt": "2026-12-18T18:37:17.744Z",
+  "createdAt": "2026-12-18T16:24:18.591Z",
+  "id": "swM4Backlog0001",
+  "name": "SW-M4 Task list (backlog)",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m4",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "dd8c6054-e33e-5b3d-b62d-15a2195aa227",
+      "name": "Start (POST sw-m4)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "8c2360f8-d472-556a-945c-af7fced0edc0"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.backlog_context($1::jsonb) as c",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.body)] }}"
+        }
+      },
+      "id": "bb6bcc43-55e4-5a77-91c4-5030c265e41c",
+      "name": "Backlog context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GATEWAY_URL }}/generate-backlog",
+        "options": {
+          "timeout": 300000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.c.key, title: $json.c.title, repos: $json.c.repos, design: $json.c.design, story: $json.c.snapshot.description, figma: $json.c.figma_text, previous_backlog: $json.c.previous_backlog, reviewer_notes: $json.c.reviewer_notes, provider: $json.c.snapshot.provider || '' }) }}"
+      },
+      "id": "8a2d7b50-bb8a-5549-b5ad-a1a5bf8d6594",
+      "name": "Gateway: generate backlog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_backlog($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $('Backlog context').first().json.c.key, design_id: $('Backlog context').first().json.c.design_id, response: $json, status: 'ok', reviewer_notes: $('Backlog context').first().json.c.reviewer_notes, execution: $execution.id })] }}"
+        }
+      },
+      "id": "f5d9f3d2-410a-55c3-a693-819b97379e5b",
+      "name": "Save backlog",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {\n  return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n    body: [\n      { type: 'TextBlock', text: title, weight: 'Bolder', size: 'Medium', wrap: true },\n      { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },\n      { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },\n      ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),\n      { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },\n    ],\n    actions: [\n      { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },\n      { type: 'Action.OpenUrl', title: 'Open in Jira', url: jiraUrl },\n    ],\n  } }] };\n}\n\nconst c = $('Backlog context').first().json.c;\nif (String(c.settings.teams_notify) !== 'true') return [];\nconst res = $('Gateway: generate backlog').first().json; const b = res.backlog;\nconst saved = $('Save backlog').first().json.r;\nconst by = {}; for (const t of b.tasks) by[t.domain] = (by[t.domain] || 0) + 1;\nconst pts = b.tasks.reduce((s, t) => s + t.points, 0);\nconst card = teamsCard(`M4 task list ready for review: ${c.key} (v${saved.version})`, c.title, [\n  ['Tasks', `${b.tasks.length} (${pts} points)`], ['By domain', Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')],\n  ['Automatic fixes', (res.warnings || []).length], ['Revision', c.reviewer_notes ? 'yes, with reviewer notes' : 'no'],\n], b.summary, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);\nreturn [{ json: { card } }];"
+      },
+      "id": "97d3da0d-018a-5944-aa44-eb1213e1f5b8",
+      "name": "Teams message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TEAMS_WEBHOOK_URL }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}"
+      },
+      "id": "5ecd380f-898c-55e0-bb74-a93f3fef6a1f",
+      "name": "Teams: ask for review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m4-publish",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "6d3c08b7-51ee-54e9-a254-b5daae2171c5",
+      "name": "Publish request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "a6def049-d78a-5b7b-8907-d1c6327319f6"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.publish_backlog_context($1::jsonb) as c",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.body)] }}"
+        }
+      },
+      "id": "afb02c1b-0946-5cee-9807-d0b4c24a6a8e",
+      "name": "Publish context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        400
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const T = (text, marks) => ({ type: 'text', text: String(text), ...(marks ? { marks } : {}) });\nconst strong = (t) => T(t, [{ type: 'strong' }]);\nconst codeT = (t) => T(t, [{ type: 'code' }]);\nconst link = (t, href) => T(t, [{ type: 'link', attrs: { href } }]);\nconst card = (url) => ({ type: 'inlineCard', attrs: { url } });\nconst inl = (parts) => (Array.isArray(parts) ? parts : [parts]).filter(p => p !== '' && p != null)\n                         .map(p => typeof p === 'string' ? T(p) : p);\nconst H = (level, parts) => ({ type: 'heading', attrs: { level }, content: inl(parts) });\nconst P = (parts) => ({ type: 'paragraph', content: inl(parts) });\nconst UL = (items) => ({ type: 'bulletList', content: items.map(i => ({ type: 'listItem', content: [P(i)] })) });\nconst RULE = { type: 'rule' };\nconst DOC = (blocks) => ({ type: 'doc', version: 1, content: blocks.filter(Boolean) });\nconst listOrNone = (arr) => (arr && arr.length) ? UL(arr.map(String)) : P('None.');\n\nconst c = $input.first().json.c;\nconst key = c.key, v = c.version, s = c.settings, base = $env.JIRA_BASE_URL;\nconst specs = c.specs_folder ? [' Spec: ', link(c.specs_folder, c.specs_url), ` (commit ${String(c.specs_commit || '').slice(0, 8)})`]\n                             : [' Spec: not saved to sw-specs (dry run).'];\nreturn c.backlog.tasks.map((t, i) => {\n  const n = i + 1;\n  const desc = DOC([\n    P(['Part of ', card(`${base}/browse/${key}`), ` (${c.title}).`]),\n    t.repo ? P(`Repo: ${t.repo}`) : null,\n    P(t.description),\n    P(strong('Acceptance criteria')),\n    UL((t.acceptance_criteria || []).map(a => /^done when/i.test(a) ? a : `Done when ${a}`)),\n    (t.files || []).length ? P(strong('Files')) : null, (t.files || []).length ? UL(t.files.map(f => [codeT(f)])) : null,\n    (t.figma_links || []).length ? P(strong('Figma')) : null, (t.figma_links || []).length ? UL(t.figma_links.map(f => [link(f, f)])) : null,\n    (t.design_notes || []).length ? P(strong('Design notes')) : null, (t.design_notes || []).length ? UL(t.design_notes) : null,\n    (t.depends_on || []).length ? P(`Do after task(s): ${t.depends_on.join(', ')} of this list`) : null,\n    RULE,\n    P([`AI-generated task ${n} from task list v${v}, approved design v${c.design_version}.`, ...specs]),\n  ]);\n  const labels = ['ai-generated', `ai-bv${c.backlog_id}`, `ai-t${n}`, `size-${t.size}`];\n  if (t.repo) labels.push(`repo-${t.repo}`);\n  const fields = { project: { key: $env.JIRA_PROJECT_KEY || key.split('-')[0] }, issuetype: { name: 'Task' },\n                   summary: t.title, description: desc, labels };\n  if (t.points) fields[s.story_points_field] = t.points;\n  return { json: { n, title: t.title, key, kind: 'task', idempotency_key: `${key}:m4:backlog-v${v}:task-${n}`,\n                   payload: { method: 'POST', path: '/rest/api/3/issue', body: { fields } } } };\n});"
+      },
+      "id": "0d4bf0e9-8791-53ae-83d3-2c481f78f669",
+      "name": "One Jira task per item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.key, kind: $json.kind, idempotency_key: $json.idempotency_key, payload: $json.payload }) }}"
+      },
+      "id": "2da2e66e-4b5f-5ea4-9141-35e8dd62a95f",
+      "name": "Create task (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const T = (text, marks) => ({ type: 'text', text: String(text), ...(marks ? { marks } : {}) });\nconst strong = (t) => T(t, [{ type: 'strong' }]);\nconst codeT = (t) => T(t, [{ type: 'code' }]);\nconst link = (t, href) => T(t, [{ type: 'link', attrs: { href } }]);\nconst card = (url) => ({ type: 'inlineCard', attrs: { url } });\nconst inl = (parts) => (Array.isArray(parts) ? parts : [parts]).filter(p => p !== '' && p != null)\n                         .map(p => typeof p === 'string' ? T(p) : p);\nconst H = (level, parts) => ({ type: 'heading', attrs: { level }, content: inl(parts) });\nconst P = (parts) => ({ type: 'paragraph', content: inl(parts) });\nconst UL = (items) => ({ type: 'bulletList', content: items.map(i => ({ type: 'listItem', content: [P(i)] })) });\nconst RULE = { type: 'rule' };\nconst DOC = (blocks) => ({ type: 'doc', version: 1, content: blocks.filter(Boolean) });\nconst listOrNone = (arr) => (arr && arr.length) ? UL(arr.map(String)) : P('None.');\n\nconst c = $('Publish context').first().json.c;\nconst tasks = $('One Jira task per item').all().map(i => i.json);\nconst results = $input.all().map(i => i.json);\nconst key = c.key, v = c.version, base = $env.JIRA_BASE_URL;\nconst links = [], rows = [];\nresults.forEach((r, i) => {\n  const t = tasks[i];\n  if (r.result_key) {\n    links.push({ key, kind: 'link', idempotency_key: `${key}:m4:backlog-v${v}:link-${t.n}`,\n      payload: { method: 'POST', path: '/rest/api/3/issueLink',\n                 body: { type: { name: c.settings.jira_link_type }, inwardIssue: { key: r.result_key }, outwardIssue: { key } } } });\n    rows.push([card(`${base}/browse/${r.result_key}`), ` - ${t.title}`]);\n  } else {\n    rows.push([`(not created: ${r.mode === 'dry_run' ? 'dry run' : r.status}) [${t.n}] ${t.title}`]);\n  }\n});\nconst comment = { key, kind: 'comment', idempotency_key: `${key}:m4:backlog-v${v}:comment`,\n  payload: { method: 'POST', path: `/rest/api/3/issue/${key}/comment`, body: { body: DOC([H(3, 'AI task list created (M4)'), UL(rows)]) } } };\nreturn [{ json: { links, comment, created: results.filter(r => r.result_key).length, total: results.length } }];"
+      },
+      "id": "47952a01-a223-5e1e-bc75-4b41d5010129",
+      "name": "Plan links and comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.first().json.links.map(l => ({ json: l }));"
+      },
+      "id": "9f02dac4-6eb0-536e-9753-6d081e6e7d75",
+      "name": "One link per task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "id": "541983f7-cfda-5b97-9479-e21b95b0491a",
+      "name": "Link task to story (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-jira-write",
+        "options": {
+          "timeout": 90000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Plan links and comment').first().json.comment) }}"
+      },
+      "id": "1c39d02e-acf6-5bb5-b2c0-477b797b5498",
+      "name": "Post comment (via Jira writer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.mark_story($1, 'done', 'done') as r",
+        "options": {
+          "queryReplacement": "={{ [ $('Publish context').first().json.c.key ] }}"
+        }
+      },
+      "id": "fce0de20-a22b-5b4c-8446-d8142274b75d",
+      "name": "Mark story done",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1320,
+        500
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start (POST sw-m4)": {
+      "main": [
+        [
+          {
+            "node": "Backlog context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backlog context": {
+      "main": [
+        [
+          {
+            "node": "Gateway: generate backlog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway: generate backlog": {
+      "main": [
+        [
+          {
+            "node": "Save backlog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save backlog": {
+      "main": [
+        [
+          {
+            "node": "Teams message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teams message": {
+      "main": [
+        [
+          {
+            "node": "Teams: ask for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish request": {
+      "main": [
+        [
+          {
+            "node": "Publish context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish context": {
+      "main": [
+        [
+          {
+            "node": "One Jira task per item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Jira task per item": {
+      "main": [
+        [
+          {
+            "node": "Create task (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create task (via Jira writer)": {
+      "main": [
+        [
+          {
+            "node": "Plan links and comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan links and comment": {
+      "main": [
+        [
+          {
+            "node": "One link per task",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post comment (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One link per task": {
+      "main": [
+        [
+          {
+            "node": "Link task to story (via Jira writer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post comment (via Jira writer)": {
+      "main": [
+        [
+          {
+            "node": "Mark story done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "swErrors0000001"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "37eb64ed-6554-4e4f-a78f-33c2b4c3fed9",
+  "activeVersionId": "37eb64ed-6554-4e4f-a78f-33c2b4c3fed9",
+  "versionCounter": 2,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-18T16:24:18.591Z",
+      "createdAt": "2026-12-18T16:24:18.591Z",
+      "role": "workflow:owner",
+      "workflowId": "swM4Backlog0001",
+      "projectId": "g8jkEO8Y2wUlKCA0",
+      "project": {
+        "updatedAt": "2026-12-18T16:03:04.076Z",
+        "createdAt": "2026-12-18T15:54:34.908Z",
+        "id": "g8jkEO8Y2wUlKCA0",
+        "name": "Ali Khan <ali.khan@mystarwall.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}
