@@ -77,6 +77,22 @@ services:
       retries: 10
       start_period: 30s
 
+
+  # Local AI gateway for testing gateway/main.py changes (not started by default):
+  #   docker compose --profile gateway-local up -d --build gateway-local
+  gateway-local:
+    profiles: ["gateway-local"]
+    build:
+      context: .
+      dockerfile: gateway-local/Dockerfile
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
+      CLOUDFLARE_WORKER_URL: ${CLOUDFLARE_WORKER_URL:-}
+      CLOUDFLARE_WORKER_KEY: ${CLOUDFLARE_WORKER_KEY:-}
+      SDLC_PROVIDER: cloudflare
+
 volumes:
   pg_data:
   n8n_data:

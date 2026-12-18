@@ -1105,8 +1105,13 @@ A human lead reviews your list before anything is created in Jira.
 - summary: 1-2 sentences on how the work is split.
 - tasks: an ordered list. Each task has
   - domain: one of the domains above.
-  - title: what to do, at most 80 characters, WITHOUT a domain prefix (it is added later),
-    e.g. "Add ownership check to PUT /post/:id".
+  - title: what to do, at most 90 characters, WITHOUT a domain prefix (it is added later).
+    It must name the specific work and its focus, so a Scrum Master understands the task from
+    the title alone, without opening it: e.g. "Add ownership check to PUT /post/:id",
+    "Explain current results with the AI answer card", "Show empty states and error messages
+    when the assistant cannot answer". Never only a heading or one or two words ("Graphs",
+    "Explanations", "Signup Link"). Do not repeat the section heading in the title (it is
+    added in front of FE titles later).
   - description: 1-3 plain sentences: what to do and where. Plain text, no markdown.
   - acceptance_criteria: 1-3 short, testable points ("done when ...").
   - files: paths from the design's "changes" that this task touches (may be empty).
@@ -1160,7 +1165,9 @@ A human lead reviews your list before anything is created in Jira.
   Only make a task when the existing code must change.
 - FE: one task per section of the story's feature description (use the story's own headings,
   e.g. "Create Organization", "Signup Link", "Opening the Link", "Set Password Page", "After
-  Setting the Password"). Title = that heading. Never split one section into separate service, wiring
+  Setting the Password"). section = that heading; title = what the user can do or see in that
+  section, specific (e.g. section "Comparisons", title "Show team and demographic comparison
+  tables and charts"). Never split one section into separate service, wiring
   or validation tasks: it is ONE task with section = that heading. FE tasks are usually 1-3 points. The description says what the user sees and
   does in that section and which APIs it wires to. FE tasks depend on the UI and BE tasks they connect.
 - Exactly ONE QA task, last in the list: title "Test plan for <short story name>". Its description
@@ -1285,7 +1292,7 @@ def check_backlog(backlog: Backlog, design: dict, repos: list[str] | None = None
         for p in DOMAIN_PREFIX.values():  # never two prefixes, even if the AI added one
             if title.lower().startswith(p.strip().lower()):
                 title = title[len(p.strip()):].lstrip(" :=>-")
-        t.title = (DOMAIN_PREFIX[t.domain] + title)[:120]  # Jira summary: one line, short
+        t.title = (DOMAIN_PREFIX[t.domain] + title)[:TITLE_MAX]  # Jira summary: one line
     drop_existing_work(backlog, warnings)
     merge_test_tasks(backlog, warnings)
     merge_fe_sections(backlog, warnings)
@@ -1295,6 +1302,33 @@ def check_backlog(backlog: Backlog, design: dict, repos: list[str] | None = None
 TESTS_ONLY = re.compile(r"^(add |write |create )?((unit|integration|e2e|end-to-end|api|edge[- ]case|regression|smoke)[- ]?)?tests?\b", re.I)
 ALREADY_DONE = re.compile(r"^(confirm|verify|keep|double-check|check that|ensure (the )?existing)\b", re.I)
 ALLOWED_POINTS = (1, 2, 3, 5)
+
+
+TITLE_MAX = 150  # Jira allows 255; developers asked for titles that say what the task does
+
+
+def _section_title(prefix: str, section: str, parts: list[str]) -> str:
+    """'<prefix><section>: <what the task does>'. The section heading alone ("Graphs") was too vague
+    for developers and the Scrum Master (feedback on SW-4229/SW-4230), so the AI's own specific
+    title(s) are kept after it. Merged tasks list their parts, as many as fit."""
+    section = " ".join(section.split())
+    clean = []
+    for p in parts:
+        p = " ".join(p.split())
+        if p.lower().startswith(section.lower()):  # the model repeated the heading
+            p = p[len(section):].lstrip(" :=>-")
+        if p and p.lower() != section.lower() and p.lower() not in (c.lower() for c in clean):
+            clean.append(p)
+    title = prefix + section
+    if not clean:
+        return title[:TITLE_MAX]
+    room = TITLE_MAX - len(title) - 2
+    what = (clean[0][0].upper() + clean[0][1:])[:room]
+    for p in clean[1:]:
+        if len(what) + 2 + len(p) > room:
+            break
+        what += "; " + p[0].lower() + p[1:]
+    return f"{title}: {what}"
 
 
 def _bare_title(t: BacklogTask) -> str:
@@ -1364,6 +1398,7 @@ def merge_fe_sections(backlog: Backlog, warnings: list[str]) -> None:
     FE/BE tasks of the same domain and section are merged into the first one."""
     tasks = backlog.tasks
     first, target = {}, {}
+    parts = {}  # task number -> the specific titles of the tasks merged into it (its own first)
     for no, t in enumerate(tasks, start=1):
         section = " ".join(t.section.split())[:110]
         if not (t.domain.startswith("FE ") or t.domain == "BE") or not section:
@@ -1371,6 +1406,7 @@ def merge_fe_sections(backlog: Backlog, warnings: list[str]) -> None:
         group = (t.domain, section.lower())
         if group not in first:
             first[group] = no
+            parts[no] = [_bare_title(t)]
             continue
         dest = first[group]
         d = tasks[dest - 1]
@@ -1381,12 +1417,13 @@ def merge_fe_sections(backlog: Backlog, warnings: list[str]) -> None:
         d.files += [f for f in t.files if f not in d.files]
         d.points = max(d.points, t.points)  # one section is one task of 1-3 points, like the team's
         d.depends_on = sorted(set(d.depends_on) | set(t.depends_on))
+        parts[dest].append(_bare_title(t))
         target[no] = dest
     for (domain, _), no in first.items():
         t = tasks[no - 1]
         if domain == "BE" and no not in target.values():
             continue  # a BE task that stayed alone keeps its own, more detailed title
-        t.title = (DOMAIN_PREFIX[domain] + " ".join(t.section.split()))[:120]
+        t.title = _section_title(DOMAIN_PREFIX[domain], t.section, parts[no])
     merged = {}
     for no, dest in target.items():
         merged.setdefault(dest, []).append(_bare_title(tasks[no - 1]))
