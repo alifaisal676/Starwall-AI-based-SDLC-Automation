@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starwall AI SDLC Automation – GCP deployment plan</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #1d2433; margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 4px; color: #10243e; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #1f5fa8; color: #10243e; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 5px; color: #1f5fa8; page-break-after: avoid; }
+  p { margin: 5px 0; }
+  ul, ol { margin: 4px 0 6px; padding-left: 20px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9pt; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th { background: #e8eef7; text-align: left; padding: 5px 6px; border: 1px solid #c5d0e0; }
+  td { padding: 4px 6px; border: 1px solid #d6dde8; vertical-align: top; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 8.4pt; }
+  code { background: #f1f3f7; padding: 0 3px; border-radius: 3px; }
+  pre { background: #f4f6fa; border: 1px solid #d6dde8; border-radius: 4px; padding: 7px 9px; white-space: pre-wrap; word-break: break-word; margin: 5px 0 8px; page-break-inside: avoid; }
+  .meta { color: #5b6577; font-size: 9pt; margin-bottom: 14px; }
+  .box { border: 1px solid #c5d0e0; background: #f6f9fd; border-radius: 6px; padding: 9px 12px; margin: 8px 0; page-break-inside: avoid; }
+  .key { border-left: 4px solid #1f5fa8; }
+  .warn { border-left: 4px solid #d97706; background: #fffaf2; border-color: #f2d5a6; }
+  .ok { border-left: 4px solid #16a34a; background: #f4fbf6; border-color: #bfe3c9; }
+  .grid { display: flex; gap: 10px; }
+  .grid > div { flex: 1; }
+  .big { font-size: 16pt; font-weight: 700; color: #10243e; }
+  .muted { color: #5b6577; }
+  .tag { display: inline-block; font-size: 8pt; font-weight: 600; padding: 0 6px; border-radius: 8px; background: #e8eef7; color: #1f5fa8; }
+  .tag.todo { background: #fdecc8; color: #92400e; }
+  .tag.done { background: #d7f2df; color: #166534; }
+  .pb { page-break-before: always; }
+  /* architecture diagram */
+  .arch { break-inside: avoid; page-break-inside: avoid; display: flex; gap: 8px; align-items: stretch; margin: 8px 0 4px; font-size: 8.6pt; }
+  .zone { border: 1.5px dashed #8aa2c4; border-radius: 8px; padding: 6px; flex: 1; }
+  .zone h4 { margin: 0 0 5px; font-size: 9pt; color: #10243e; }
+  .node { background: #fff; border: 1px solid #9fb3cf; border-radius: 5px; padding: 4px 6px; margin: 4px 0; }
+  .node b { color: #1f5fa8; }
+  .node.new { border: 1.5px solid #16a34a; background: #f4fbf6; }
+  .arrow { text-align: center; color: #5b6577; font-size: 8pt; }
+</style>
+</head>
+<body>
+
+<h1>Running the AI SDLC pipeline on GCP</h1>
+<div class="meta">Deployment plan for the working session on Monday 21 December 2026 · Ali Faisal, Hamza, Ahmad Hassan ·
+Prepared 19 December 2026 · Status: proposal for discussion</div>
+
+<div class="box key">
+<b>In one paragraph.</b> The pipeline turns a sprint's user stories into a reviewed analysis, a system design and a
+Jira task list (M1–M4). Today it runs on Ali's laptop. We propose to move it to <b>one small GCP virtual machine
+that is only switched on during working hours</b>, running exactly the setup we tested locally (n8n + Postgres in
+Docker). Nothing is opened to the internet except the approval page, and that is protected by a company login.
+The expected infrastructure cost is about <b>$12 per month</b>, or about $5 if the VM only runs during sprint
+planning. The AI gateway and the AWS Lambdas stay where they are and don't change.
+</div>
+
+<div class="grid">
+  <div class="box"><div class="muted">Infrastructure cost</div><div class="big">~ $12 / month</div>
+    <div class="muted">e2-medium VM, weekdays 08:30–19:30 (PKT). 24/7 would be ~ $32.</div></div>
+  <div class="box"><div class="muted">Time per story (machine)</div><div class="big">5–6 minutes</div>
+    <div class="muted">plus the time people take to approve. A 7-story sprint takes ~ 40 min of machine time.</div></div>
+  <div class="box"><div class="muted">AI usage per story</div><div class="big">~ 0.7 M tokens</div>
+    <div class="muted">~ 90% of it is the code search. Measured on SW-4226/4229/4231.</div></div>
+</div>
+
+<h2>1. Do we need it running 24/7?</h2>
+<p><b>No.</b> The pipeline does real work only when stories are prepared for a sprint. Between runs it waits for
+people to approve. Two things still need the machine to be on:</p>
+<ul>
+  <li><b>Approvals:</b> the Teams message links to a review page served by n8n. If the VM is off when someone clicks
+  the link, the page doesn't open. Approvers act during working hours, so an <b>office-hours schedule</b> covers this.</li>
+  <li><b>The trigger:</b> n8n checks Jira regularly for stories with the sprint label. That only needs to happen while the VM is on.</li>
+</ul>
+<table>
+  <tr><th>Running pattern</th><th>When the VM is on</th><th>Approx. cost / month</th><th>Good for</th></tr>
+  <tr><td><b>A. Office hours (recommended)</b></td><td>Mon–Fri 08:30–19:30 PKT, automatic start/stop</td><td>~ $12</td><td>Nobody needs to remember to switch it on; approvals work the whole working day.</td></tr>
+  <tr><td>B. Sprint planning window only</td><td>Started by hand for ~5 working days per sprint</td><td>~ $5</td><td>Cheapest. Someone must start and stop it, and approval links in Teams don't open outside the window.</td></tr>
+  <tr><td>C. Always on</td><td>24/7</td><td>~ $32</td><td>Only needed if stories are created and approved at any hour.</td></tr>
+</table>
+<p class="muted">Costs are approximate GCP list prices (us-central1) for compute, disk and IP. Please confirm them in the GCP pricing
+calculator. AI token costs are separate (section 6).</p>
+
+<h2 class="pb">2. What runs where</h2>
+<div class="arch">
+  <div class="zone"><h4>GCP · new</h4>
+    <div class="node new"><b>VM "sdlc-n8n"</b> (e2-medium, Debian 12, no inbound ports)<br>
+      Docker: <b>n8n</b> (workflows, review page) · <b>Postgres</b> (story data, approvals, versions) · <b>cloudflared</b> (outbound tunnel)</div>
+    <div class="node new"><b>Secret Manager</b>: all keys and tokens</div>
+    <div class="node new"><b>Cloud Storage</b>: daily database backups</div>
+    <div class="node new"><b>Instance schedule</b>: start/stop on working days</div>
+  </div>
+  <div class="zone"><h4>GCP · existing, unchanged</h4>
+    <div class="node"><b>AI gateway</b> (Cloud Run <code>sw-cs-test</code>)<br>M1–M4 prompts, DeepSeek / Gemini</div>
+  </div>
+  <div class="zone"><h4>AWS · existing, unchanged</h4>
+    <div class="node"><b>Lambda code_finder</b> (reads CodeCommit)</div>
+    <div class="node"><b>Lambda specs_writer</b> (writes to <code>sw-specs</code>)</div>
+  </div>
+  <div class="zone"><h4>SaaS</h4>
+    <div class="node"><b>Jira</b> (stories in, tasks out)</div>
+    <div class="node"><b>Figma</b> (screens as text)</div>
+    <div class="node"><b>Teams</b> (approval messages)</div>
+    <div class="node"><b>Cloudflare Access</b> (login for the review page)</div>
+  </div>
+</div>
+<p class="arrow">All connections start from the VM (outbound HTTPS). The only way in is the Cloudflare tunnel, and it only
+carries the review page, behind a company login. Admins open the n8n editor through an IAP SSH tunnel.</p>
+
+<h3>The flow for one sprint</h3>
+<ol>
+  <li>Product/HR add the sprint label to the sprint's stories in Jira.</li>
+  <li>Every 15 minutes, n8n finds new labelled stories (issue type Story only) and starts M1 for each, at most 3 at a time.</li>
+  <li><b>M1/M2:</b> repo choice, code search per repo, requirement analysis. A Teams message asks for review.</li>
+  <li>The reviewer approves on the review page, then <b>M3</b> runs: the design with the Figma screens, the diagrams and the spec files. The architect approves.</li>
+  <li><b>M4</b> builds the task list and the tech lead approves. The Jira tasks are created, linked to the story with "relates to".</li>
+</ol>
+
+<h2>3. Why this setup (options we compared)</h2>
+<table>
+  <tr><th>Option</th><th>Cost / month</th><th>Verdict</th></tr>
+  <tr><td><b>One VM + Docker Compose + schedule</b></td><td>~ $12</td><td><b>Recommended.</b> Identical to the setup we tested end to end. Simple to run, back up and debug. One person can operate it.</td></tr>
+  <tr><td>n8n on Cloud Run + Cloud SQL</td><td>~ $25–45</td><td>Not a good fit. Our steps answer the webhook straight away and then keep working for up to 6 minutes. Cloud Run throttles or stops that background work unless CPU is always allocated, and n8n must run as a single instance. It also needs Cloud SQL (≥ $10/month) because there's no disk.</td></tr>
+  <tr><td>GKE (Kubernetes)</td><td>$70+</td><td>Too heavy for 2 containers and a few runs per sprint.</td></tr>
+  <tr><td>Postgres in Cloud SQL instead of on the VM</td><td>+ $10–30</td><td>Not needed at this size (the whole database is under 10 MB). Daily dumps to Cloud Storage give the protection we need.</td></tr>
+  <tr><td>Google HTTPS load balancer + IAP instead of Cloudflare</td><td>+ ~ $18</td><td>Fallback if a Cloudflare-managed domain can't be used. Same result: the review page only opens after a company login.</td></tr>
+</table>
+
+<h2>4. Requirements</h2>
+<h3>4.1 GCP resources</h3>
+<table>
+  <tr><th>Item</th><th>Value</th><th>Notes</th></tr>
+  <tr><td>Project</td><td><code>starwall-450914</code> (same as the gateway), or a separate project</td><td>Decision for Hamza/Ahmad. A separate project keeps billing clear.</td></tr>
+  <tr><td>Region / zone</td><td><code>us-central1-a</code></td><td>Cheapest tier. Latency doesn't matter for this workload (the gateway is in us-east5, the Lambdas in us-east-2).</td></tr>
+  <tr><td>VM</td><td><code>e2-medium</code> (2 shared vCPU, 4 GB RAM), Debian 12, 30 GB balanced disk</td><td>n8n + Postgres use well under 2 GB. 4 GB leaves room for large Figma files and an optional local Kroki.</td></tr>
+  <tr><td>Network</td><td>Default VPC, ephemeral external IP for outbound traffic only</td><td>Firewall: <b>no inbound</b> except SSH from the IAP range <code>35.235.240.0/20</code>. Make sure the default "allow SSH/RDP from anywhere" rules don't apply to this VM.</td></tr>
+  <tr><td>Service account</td><td><code>sdlc-n8n-vm</code></td><td>Roles: Secret Manager Secret Accessor, Storage Object Admin (backup bucket only), Logging Writer, Monitoring Metric Writer.</td></tr>
+  <tr><td>Instance schedule</td><td>Start 08:30, stop 19:30, Mon–Fri, Asia/Karachi</td><td>The Compute Engine service agent needs permission to start/stop the VM.</td></tr>
+  <tr><td>Backups</td><td>Bucket <code>starwall-sdlc-backups</code>, 30-day lifecycle</td><td>Daily <code>pg_dump</code> of both databases at 19:00. Workflows are also kept in GitHub.</td></tr>
+  <tr><td>APIs</td><td>Compute Engine, Secret Manager, IAP, Cloud Storage</td><td></td></tr>
+</table>
+
+<h3>4.2 Secrets (Secret Manager, never in git)</h3>
+<table>
+  <tr><th>Secret</th><th>Used for</th><th>Owner / source</th></tr>
+  <tr><td><code>sdlc-gateway-api-key</code></td><td>AI gateway and both Lambdas (<code>X-Api-Key</code>)</td><td>Existing (also in AWS as <code>ali.faisal-gateway-api-key</code>)</td></tr>
+  <tr><td><code>sdlc-jira-token</code> + bot email</td><td>Reading stories, writing comments/tasks</td><td><b>New Jira bot account</b> (today it is Ali's personal token)</td></tr>
+  <tr><td><code>sdlc-figma-token</code></td><td>Reading the sprint's Figma screens</td><td><b>New team token</b> (today it belongs to Zulkifal)</td></tr>
+  <tr><td><code>sdlc-teams-webhook</code></td><td>Approval messages</td><td>Existing Power Automate webhook (or a new team channel)</td></tr>
+  <tr><td><code>sdlc-n8n-encryption-key</code></td><td>Encrypts n8n credentials</td><td>Existing; must be kept, or the saved credentials can't be read</td></tr>
+  <tr><td><code>sdlc-postgres-password</code></td><td>Database</td><td>Existing</td></tr>
+  <tr><td><code>sdlc-cloudflared-token</code></td><td>Tunnel for the review page</td><td>New (Cloudflare dashboard)</td></tr>
+  <tr><td>Lambda Function URLs</td><td>code_finder, specs_writer</td><td>Existing (AWS console). Not secret, but kept together for convenience.</td></tr>
+</table>
+
+<h3>4.3 Access and security</h3>
+<ul>
+  <li><b>Review page</b> (<code>/webhook/sw-review</code>, <code>/webhook/sw-decide</code>): published through a Cloudflare tunnel on e.g.
+  <code>sdlc.&lt;company-domain&gt;</code>, behind <b>Cloudflare Access</b>. Only company emails (or a Microsoft Entra group) can open it.
+  Free for up to 50 users. It needs a domain managed in Cloudflare.</li>
+  <li><b>Every other path is blocked</b> by the tunnel rules: the n8n editor, the internal webhooks and the Jira writer.</li>
+  <li><b>n8n editor</b>: admins only, via <code>gcloud compute ssh sdlc-n8n --tunnel-through-iap -- -L 5678:localhost:5678</code>, then <code>http://localhost:5678</code>.</li>
+  <li><b>Who approved:</b> Cloudflare Access passes the signed-in email to n8n. The review page will record that email
+  instead of a typed name (small change, see section 7).</li>
+  <li>The rules stay the same: nothing reaches Jira or <code>sw-specs</code> without a recorded human approval; the pipeline is read-only
+  toward product repos; all AI output is validated before it is written anywhere.</li>
+</ul>
+
+<h2>5. Performance</h2>
+<table>
+  <tr><th>Step</th><th>Typical time</th><th>Notes</th></tr>
+  <tr><td>M1/M2: repo choice + code search + analysis</td><td>1.5–3 min</td><td>The code search runs once per repo, in parallel. It is the slowest and most expensive step.</td></tr>
+  <tr><td>M3: design (with Figma)</td><td>1.5–2 min</td><td>Plus ~ 30 s to render diagrams and write the spec.</td></tr>
+  <tr><td>M4: task list</td><td>1–1.5 min</td><td>Retries once if the model returns an unreadable list (about 1 call in 3).</td></tr>
+</table>
+<ul>
+  <li><b>Concurrency:</b> at most 3 stories at a time (setting <code>N8N_CONCURRENCY_PRODUCTION_LIMIT=3</code>). This keeps the Lambdas and the
+  gateway responsive and caps spending.</li>
+  <li><b>No cold starts:</b> the VM is already running during office hours, so approvals and runs start straight away.</li>
+  <li><b>Optional:</b> run Kroki (diagram rendering) on the VM instead of the public kroki.io. That's faster, and the design diagrams don't leave our systems.</li>
+</ul>
+
+<h2>6. Cost estimate</h2>
+<table>
+  <tr><th>Item</th><th>Office hours (A)</th><th>Sprint window (B)</th><th>24/7 (C)</th></tr>
+  <tr><td>e2-medium VM (~ $0.034 / hour)</td><td>~ $7.50</td><td>~ $1.50</td><td>~ $24.50</td></tr>
+  <tr><td>External IPv4 while running (~ $0.005 / hour)</td><td>~ $1.10</td><td>~ $0.25</td><td>~ $3.65</td></tr>
+  <tr><td>30 GB balanced disk (billed even when stopped)</td><td>~ $3.00</td><td>~ $3.00</td><td>~ $3.00</td></tr>
+  <tr><td>Secret Manager, Cloud Storage backups, logs</td><td>&lt; $1</td><td>&lt; $1</td><td>&lt; $1</td></tr>
+  <tr><td>Cloudflare Tunnel + Access (≤ 50 users)</td><td>$0</td><td>$0</td><td>$0</td></tr>
+  <tr><td><b>Total infrastructure</b></td><td><b>~ $12</b></td><td><b>~ $5</b></td><td><b>~ $32</b></td></tr>
+</table>
+<p><b>AI usage</b> (billed by the model provider, not GCP): about <b>0.65–0.7 M input and ~ 50 k output tokens per story</b>,
+measured on the December stories. A 7-story sprint is about 5 M input tokens. About 90% is the code search, so the cost is driven by how many
+repos a story touches. Cost per sprint = tokens × the price of the model in use (DeepSeek via Cloudflare today). Ahmad to confirm the price.</p>
+
+<h2 class="pb">7. Are we ready for live use from the next sprint?</h2>
+<p>The pipeline is <b>technically ready to deploy</b>: all four steps were rebuilt and tested end to end, and the results match the
+11 Dec comparison reports. To use it <b>live</b> (real Jira comments and tasks), these items must be done first:</p>
+<table>
+  <tr><th>#</th><th>Item</th><th>Status</th><th>Owner</th></tr>
+  <tr><td>1</td><td>Deploy to GCP and run in dry-run mode (nothing written to Jira)</td><td><span class="tag todo">Monday</span></td><td>Hamza, Ali</td></tr>
+  <tr><td>2</td><td>Automatic trigger: n8n polls Jira for stories with the sprint label (Story type only, max 3 at a time)</td><td><span class="tag todo">to build</span></td><td>Ali</td></tr>
+  <tr><td>3</td><td>Approvals record the signed-in email (from Cloudflare Access) instead of a typed name</td><td><span class="tag todo">to build</span></td><td>Ali</td></tr>
+  <tr><td>4</td><td>Scripts: secrets → <code>.env</code> on boot, daily backup to Cloud Storage, <code>restart: unless-stopped</code>, cloudflared service in compose</td><td><span class="tag todo">to build</span></td><td>Ali</td></tr>
+  <tr><td>5</td><td>Jira bot account + API token; Figma team token</td><td><span class="tag todo">to request</span></td><td>Ahmad / Hamza</td></tr>
+  <tr><td>6</td><td>Second feedback round with developers, using the new coverage reports (descriptive titles are already fixed)</td><td><span class="tag todo">in progress</span></td><td>Ali, developers</td></tr>
+  <tr><td>7</td><td>Live trial on <b>one</b> story: switch <code>jira_write_mode</code> and <code>specs_write_mode</code> to live, then check the comment, design files and tasks together</td><td><span class="tag todo">after 1–6</span></td><td>Ali, Ahmad</td></tr>
+  <tr><td>8</td><td>Team sign-off, then the next sprint's stories run live</td><td><span class="tag todo">before sprint</span></td><td>Ahmad</td></tr>
+  <tr><td>–</td><td>M1–M4 rebuilt, tested on SW-3480, SW-4226, SW-4229, SW-4231; developer title feedback fixed and deployed</td><td><span class="tag done">done</span></td><td>Ali</td></tr>
+</table>
+<div class="box warn"><b>Suggested timeline.</b> Week of 21 Dec: deploy in dry-run mode, finish items 2–4.
+Following week: feedback round and live trial on one story (items 6–7). Before the next sprint starts: sign-off and switch on (item 8).</div>
+
+<h2>8. Monday runbook</h2>
+<h3>Step 0 – Decisions (Ahmad, Hamza, Ali · 15 min)</h3>
+<ul>
+  <li>GCP project and region (proposal: <code>starwall-450914</code>, <code>us-central1</code>).</li>
+  <li>Running pattern: office hours (A) or sprint window (B).</li>
+  <li>Review page access: Cloudflare Access (needs a domain in Cloudflare) or Google load balancer + IAP (~ $18/month more).</li>
+  <li>Who approves each gate in production (developer, architect, tech lead), and which Teams channel gets the messages.</li>
+  <li>Requests: Jira bot account and Figma team token.</li>
+</ul>
+
+<h3>Step 1 – GCP foundation (Hamza · ~30 min)</h3>
+<pre>PROJECT=starwall-450914; ZONE=us-central1-a; SA=sdlc-n8n-vm@$PROJECT.iam.gserviceaccount.com
+gcloud services enable compute.googleapis.com secretmanager.googleapis.com iap.googleapis.com storage.googleapis.com
+gcloud iam service-accounts create sdlc-n8n-vm --display-name="SDLC n8n VM"
+gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
+gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/logging.logWriter
+gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/monitoring.metricWriter
+gcloud storage buckets create gs://starwall-sdlc-backups --location=us-central1 --uniform-bucket-level-access
+gcloud storage buckets add-iam-policy-binding gs://starwall-sdlc-backups --member=serviceAccount:$SA --role=roles/storage.objectAdmin
+# one secret per value from section 4.2, e.g.:
+printf '%s' "&lt;value&gt;" | gcloud secrets create sdlc-gateway-api-key --data-file=-</pre>
+
+<h3>Step 2 – VM, firewall and schedule (Hamza · ~20 min)</h3>
+<pre>gcloud compute instances create sdlc-n8n --zone=$ZONE --machine-type=e2-medium \
+  --image-family=debian-12 --image-project=debian-cloud --boot-disk-size=30GB --boot-disk-type=pd-balanced \
+  --service-account=$SA --scopes=cloud-platform --tags=sdlc-n8n --shielded-secure-boot --labels=owner=ali-faisal
+gcloud compute firewall-rules create sdlc-allow-iap-ssh --direction=INGRESS --action=allow --rules=tcp:22 \
+  --source-ranges=35.235.240.0/20 --target-tags=sdlc-n8n
+gcloud compute resource-policies create instance-schedule sdlc-office-hours --region=us-central1 \
+  --vm-start-schedule="30 8 * * 1-5" --vm-stop-schedule="30 19 * * 1-5" --timezone="Asia/Karachi"
+gcloud compute instances add-resource-policies sdlc-n8n --zone=$ZONE --resource-policies=sdlc-office-hours</pre>
+
+<h3>Step 3 – Install and restore the pipeline (Ali · ~45 min)</h3>
+<ol>
+  <li>Connect: <code>gcloud compute ssh sdlc-n8n --zone=$ZONE --tunnel-through-iap</code>. Install Docker Engine and the Compose plugin.</li>
+  <li>Clone the private GitHub repo with a read-only deploy key.</li>
+  <li>Build <code>.env</code> from Secret Manager with the boot script (item 4). No secret is typed into the VM by hand.</li>
+  <li>Copy the latest local backup to the bucket and restore both databases. Because the n8n encryption key is the same,
+  the workflows, credentials and owner account carry over unchanged.</li>
+  <li><code>docker compose up -d</code>, then <code>scripts/deploy-workflows.ps1</code> (or its shell equivalent). Set <code>N8N_PUBLIC_URL</code> to the review page address.</li>
+  <li>Start cloudflared with the tunnel token. Tunnel rule: only <code>^/webhook/sw-(review|decide)</code> goes to n8n; everything else returns 404.</li>
+  <li>Enable the daily backup (cron 19:00 → <code>gs://starwall-sdlc-backups</code>).</li>
+</ol>
+
+<h3>Step 4 – Checks (everyone · ~20 min)</h3>
+<table>
+  <tr><th>Check</th><th>Expected</th></tr>
+  <tr><td>n8n health on the VM: <code>curl localhost:5678/healthz</code></td><td><code>{"status":"ok"}</code></td></tr>
+  <tr><td>Open the review page address without signing in</td><td>Cloudflare login page, not n8n</td></tr>
+  <tr><td>Open <code>/</code> (editor) or <code>/webhook/sw-m1</code> through the tunnel</td><td>404, blocked</td></tr>
+  <tr><td>Port scan of the VM's external IP</td><td>No open ports</td></tr>
+  <tr><td>Run one story in dry-run mode (e.g. SW-4230)</td><td>Teams message → review page opens after login → approve → M3 → M4 finished; <code>sdlc.jira_writes</code> rows show <code>dry_run</code> / <code>skipped</code></td></tr>
+  <tr><td>Stop and start the VM</td><td>All containers come back by themselves; data still there</td></tr>
+  <tr><td>Backup</td><td>Dump files visible in the bucket</td></tr>
+</table>
+
+<h2>9. Operating it</h2>
+<ul>
+  <li><b>Errors:</b> any failed workflow sends a Teams alert (existing error workflow). Run history is in the n8n editor.</li>
+  <li><b>Updates:</b> workflow changes are made in the repo, pushed to GitHub, then pulled and deployed on the VM. Every workflow is exported to git after each change.</li>
+  <li><b>Gateway changes</b> still go through <code>Ali-Test-Repo</code> → CodePipeline → Cloud Run. Test them first with the local test gateway.</li>
+  <li><b>Running outside office hours:</b> <code>gcloud compute instances start sdlc-n8n --zone=us-central1-a</code>. It stops again at the next scheduled stop.</li>
+  <li><b>Restore:</b> create a new VM from the steps above and restore the latest dump from the bucket. Recovery time is about 1 hour.</li>
+</ul>
+
+<h2>Appendix – current setup and configuration</h2>
+<table>
+  <tr><th>Component</th><th>Version / value</th></tr>
+  <tr><td>n8n</td><td><code>n8nio/n8n:3.6.8</code>; 6 workflows: M1, M3, M4, review/approvals, Jira writer (dry-run aware, idempotent), error alerts</td></tr>
+  <tr><td>Postgres</td><td><code>postgres:17.12-alpine</code>; databases <code>n8n</code> and <code>sdlc</code> (schema in <code>db/schema/001–003</code>)</td></tr>
+  <tr><td>Safety switches</td><td><code>jira_write_mode</code> = dry_run | live; <code>specs_write_mode</code> = dry_run | live; <code>teams_notify</code> (table <code>sdlc.settings</code>)</td></tr>
+  <tr><td>Non-secret settings</td><td>GATEWAY_URL, CODE_FINDER_URL, SPECS_WRITER_URL, JIRA_BASE_URL, JIRA_PROJECT_KEY=SW, KROKI_URL, N8N_PUBLIC_URL; Figma file key, trigger and done labels, story-points field (in <code>sdlc.settings</code>)</td></tr>
+  <tr><td>Source code</td><td>Private GitHub repo <code>alifaisal676/Starwall-AI-based-SDLC-Automation</code> (workflows are generated by <code>tools/build_workflows.py</code>)</td></tr>
+  <tr><td>Measured results</td><td>SW-4229: AI covers all 16 team tasks (14 fully, 2 partly), 88% of the team's points fully covered. SW-4226 matches the 11 Dec report closely; SW-4231 matches except the web-form tasks (a repo-choice difference we are still checking).</td></tr>
+</table>
+
+</body>
+</html>
