@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starwall AI SDLC – M5 plan: AI writes the code</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm 15mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #1d2433; margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 4px; color: #10243e; }
+  h2 { font-size: 14pt; margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #1f5fa8; color: #10243e; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12px 0 5px; color: #1f5fa8; page-break-after: avoid; }
+  p { margin: 5px 0; }
+  ul, ol { margin: 4px 0 6px; padding-left: 20px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9pt; }
+  tr { page-break-inside: avoid; }
+  th { background: #e8eef7; text-align: left; padding: 5px 6px; border: 1px solid #c5d0e0; }
+  td { padding: 4px 6px; border: 1px solid #d6dde8; vertical-align: top; }
+  code { font-family: Consolas, monospace; font-size: 8.6pt; background: #f1f3f7; padding: 0 3px; border-radius: 3px; }
+  .meta { color: #5b6577; font-size: 9pt; margin-bottom: 12px; }
+  .box { border: 1px solid #c5d0e0; background: #f6f9fd; border-radius: 6px; padding: 9px 12px; margin: 8px 0; page-break-inside: avoid; }
+  .key { border-left: 4px solid #1f5fa8; }
+  .ok { border-left: 4px solid #16a34a; background: #f4fbf6; border-color: #bfe3c9; }
+  .warn { border-left: 4px solid #d97706; background: #fffaf2; border-color: #f2d5a6; }
+  .muted { color: #5b6577; }
+  .pb { page-break-before: always; }
+  .pro { color: #166534; } .con { color: #9a3412; }
+  .pick { display: inline-block; font-size: 8pt; font-weight: 700; padding: 1px 7px; border-radius: 8px; background: #d7f2df; color: #166534; }
+  /* flow diagrams */
+  .flow { display: flex; align-items: stretch; gap: 0; margin: 8px 0; page-break-inside: avoid; font-size: 8.6pt; }
+  .step { flex: 1; background: #fff; border: 1.3px solid #9fb3cf; border-radius: 6px; padding: 6px 7px; }
+  .step b { display: block; color: #1f5fa8; font-size: 9pt; margin-bottom: 2px; }
+  .step.human { border-color: #d97706; background: #fffaf2; }
+  .step.human b { color: #b45309; }
+  .step.ai { border-color: #16a34a; background: #f4fbf6; }
+  .step.ai b { color: #166534; }
+  .step.old { background: #f1f3f7; border-style: dashed; }
+  .arr { display: flex; align-items: center; padding: 0 4px; color: #5b6577; font-size: 13pt; }
+  .legend { font-size: 8.4pt; color: #5b6577; margin: -2px 0 8px; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px -1px 10px; border: 1px solid; }
+  /* container diagram */
+  .cont { border: 2px solid #1f5fa8; border-radius: 8px; padding: 8px 10px; margin: 8px 0; page-break-inside: avoid; font-size: 8.8pt; }
+  .cont h4 { margin: 0 0 6px; color: #10243e; font-size: 9.5pt; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .task { flex: 1; border: 1.3px solid #16a34a; background: #f4fbf6; border-radius: 5px; padding: 4px 6px; }
+  .check { flex: 0 0 auto; border: 1.3px solid #9fb3cf; background: #fff; border-radius: 12px; padding: 2px 8px; font-size: 8pt; }
+  .side { display: flex; gap: 10px; page-break-inside: avoid; }
+  .side > div { flex: 1; }
+  .mini { border: 1px solid #c5d0e0; border-radius: 6px; padding: 7px 9px; font-size: 8.8pt; background: #fff; }
+  .mini h4 { margin: 0 0 4px; font-size: 9.3pt; }
+  .bad h4 { color: #9a3412; } .good h4 { color: #166534; }
+  .good { border: 1.5px solid #16a34a; background: #f4fbf6; }
+</style>
+</head>
+<body>
+
+<h1>M5: AI writes the code</h1>
+<div class="meta">Plan for the development team · Ali Faisal · 21 December 2026 · Status: proposal for discussion</div>
+
+<div class="box key">
+<b>In short.</b> M1–M4 already turn a user story into an approved design and Jira tasks.
+<b>M5 lets an AI write the code for some of those tasks and open a pull request (PR).</b> A developer reviews it and merges it,
+exactly like a colleague's PR. The AI never merges anything and never touches staging or production branches.
+</div>
+
+<h2>1. Where M5 fits</h2>
+<div class="flow">
+  <div class="step old"><b>M1 Analysis</b>story → questions, risks</div><div class="arr">→</div>
+  <div class="step old"><b>M3 Design</b>approved design in sw-specs</div><div class="arr">→</div>
+  <div class="step old"><b>M4 Tasks</b>Jira tasks per repo</div><div class="arr">→</div>
+  <div class="step ai"><b>M5 Coding (new)</b>AI writes code + tests, opens a PR</div><div class="arr">→</div>
+  <div class="step human"><b>Review &amp; merge</b>PR bot + developer</div>
+</div>
+<div class="legend">Grey = already built <span style="background:#f4fbf6;border-color:#16a34a"></span>the AI does it
+<span style="background:#fffaf2;border-color:#d97706"></span>a person decides</div>
+
+<h2>2. The decisions at a glance</h2>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:30%">Question</th><th style="width:28%">Our pick</th><th>Why, in one line</th></tr>
+  <tr><td>A</td><td>A new container for every task?</td><td><b>No: one per story + repo</b>, a fresh AI session per task</td><td>Set up once, but each task still starts with a clean AI memory.</td></tr>
+  <tr><td>B</td><td>Who pays for the AI?</td><td><b>The team's Anthropic API</b>, separate key with a spend limit</td><td>Already in use; personal subscriptions are not allowed for automation.</td></tr>
+  <tr><td>C</td><td>Which AI tool writes the code?</td><td><b>Claude Code</b>, compared against an open-source tool on DeepSeek</td><td>Same tool the developers use; we compare with numbers, not opinions.</td></tr>
+  <tr><td>D</td><td>Who chooses the tasks for the AI?</td><td><b>A lead</b>, with the label <code>ai-code</code></td><td>Only small, clear tasks go to the AI.</td></tr>
+  <tr><td>E</td><td>Where do we test first?</td><td><b>Docker on Ali's PC</b>, on Ali-Test-Repo</td><td>Free, fast to change, no risk to real repos.</td></tr>
+</table>
+
+<div class="box">
+<b>Words used in this document</b><br>
+<b>Container</b> = a small isolated computer (Docker) that is created for a job and deleted after it. ·
+<b>Session</b> = one conversation with the AI; a fresh session starts with an empty memory. ·
+<b>Headless</b> = Claude Code running on its own, without a person typing. ·
+<b>Brief</b> = a ready-made instruction for the AI (task + design + files + tests). ·
+<b>Adapter</b> = a tiny translator program between two systems that speak slightly different formats.
+</div>
+
+<h2>3. Two ways to use it</h2>
+<div class="side">
+  <div class="mini">
+    <h4>Mode 1 · The developer drives (starts first)</h4>
+    Every M4 task gets a ready-made <b>brief</b>. The developer pastes it into <b>their own Claude Code</b>
+    (with their superpowers and skills) and works as usual.<br><br>
+    <span class="muted">Needs nothing new. Can start next sprint.</span>
+  </div>
+  <div class="mini">
+    <h4>Mode 2 · The AI drives (later)</h4>
+    For tasks a lead marks <code>ai-code</code>, a container runs Claude Code <b>headless</b>.
+    It writes the code, runs the tests and opens a PR for a developer to review.<br><br>
+    <span class="muted">Needs: an API key and a test on Ali-Test-Repo first.</span>
+  </div>
+</div>
+
+<h3>What makes both modes work well: good context</h3>
+<div class="flow">
+  <div class="step"><b>Up-to-date CLAUDE.md</b>in every repo: how to build, test, folder rules</div><div class="arr">+</div>
+  <div class="step"><b>Starwall skills pack</b>shared coding rules, PR format, test habits</div><div class="arr">+</div>
+  <div class="step"><b>Approved design</b>from sw-specs, linked in every task</div><div class="arr">=</div>
+  <div class="step ai"><b>Better code</b>from developers and from the AI</div>
+</div>
+<p>Our repos have CLAUDE.md files, but they are out of date. <b>Step 0:</b> every developer gives a shared prompt to their own
+Claude Code, which rewrites the repo's CLAUDE.md; the developer checks it and merges it by PR. This helps everyone right away.</p>
+
+<h2>4. How the automated AI works (Mode 2)</h2>
+<div class="flow">
+  <div class="step human"><b>1. Lead picks</b>labels tasks <code>ai-code</code></div><div class="arr">→</div>
+  <div class="step"><b>2. n8n groups</b>tasks by story and repo, in order</div><div class="arr">→</div>
+  <div class="step ai"><b>3. Container</b>one per story + repo, set up once</div><div class="arr">→</div>
+  <div class="step ai"><b>4. Tasks</b>one by one, tests after each</div><div class="arr">→</div>
+  <div class="step ai"><b>5. One PR</b>one commit per task</div><div class="arr">→</div>
+  <div class="step human"><b>6. Review</b>PR bot + developer merge</div>
+</div>
+
+<div class="cont">
+  <h4>Inside one container (example: story SW-4229, repo SW-backend-core)</h4>
+  <div class="row"><div class="check">download the repo + install (only once)</div></div>
+  <div class="row"><div class="task"><b>Task 1</b> · fresh AI session · writes code + tests</div><div class="arr">→</div><div class="check">tests pass ✔</div><div class="arr">→</div><div class="check">save (commit) + short note for the next task</div></div>
+  <div class="row"><div class="task"><b>Task 2</b> · fresh AI session · reads the code and the note</div><div class="arr">→</div><div class="check">tests pass ✔</div><div class="arr">→</div><div class="check">save (commit) + note</div></div>
+  <div class="row"><div class="task"><b>Task 3</b> · fresh AI session · …</div><div class="arr">→</div><div class="check">tests pass ✔</div><div class="arr">→</div><div class="check">save (commit)</div></div>
+  <div class="row"><div class="check">open 1 PR → delete the container</div></div>
+  <div class="muted" style="margin-top:4px">If tests fail twice on a task, the AI stops there. The PR shows what is done and which task needs a person.</div>
+</div>
+
+<h3>Safety rules</h3>
+<ul>
+  <li>The AI works only on its own branch (<code>ai/SW-xxxx</code>). <b>A person always merges.</b></li>
+  <li>Every run has a <b>step limit, a dollar limit and a time limit</b>.</li>
+  <li>Only approved commands can run (git, npm, tests). Everything else is blocked.</li>
+  <li>No production passwords or databases inside the container.</li>
+  <li>Every run is recorded: who approved it, cost, test results, PR link.</li>
+</ul>
+
+<h2 class="pb">5. Rollout, step by step</h2>
+<table>
+  <tr><th>Step</th><th>What</th><th>Who</th><th>Done when</th></tr>
+  <tr><td>0</td><td>Refresh CLAUDE.md in every repo with the shared prompt</td><td>Each repo owner</td><td>PR merged in each repo</td></tr>
+  <tr><td>1</td><td>Mode 1: a brief in every M4 task + Starwall skills pack</td><td>Ali</td><td>Developers used it for one sprint</td></tr>
+  <tr><td>2</td><td>Test on Ali's PC: Claude Code and a DeepSeek tool, on Ali-Test-Repo</td><td>Ali</td><td>Small tasks give green PRs; cost measured</td></tr>
+  <tr><td>3</td><td>Pilot: 3–5 small real tasks chosen by a lead</td><td>Ali + one developer</td><td>Developer says the PRs were worth reviewing</td></tr>
+  <tr><td>4</td><td>Look at the numbers: time saved, review comments, rework, cost</td><td>Team</td><td>Decide: grow, adjust or stop</td></tr>
+</table>
+
+<div class="box ok">
+<b>What we ask from the team</b>
+<ol style="margin-bottom:0">
+  <li>Step 0: refresh your repo's CLAUDE.md with the shared prompt (about an hour per repo).</li>
+  <li>A separate Anthropic API key for M5 with a monthly spend limit.</li>
+  <li>One developer for the pilot, and honest feedback on the AI's PRs.</li>
+</ol>
+</div>
+
+<h2 class="pb">6. The decisions in detail</h2>
+
+<h3>A — A new container for every task? <span class="pick">Pick: one per story + repo</span></h3>
+<div class="side">
+  <div class="mini bad"><h4>✗ New container per task</h4>
+    <span class="pro">+</span> fully separated<br>
+    <span class="con">−</span> download + install every time (minutes wasted)<br>
+    <span class="con">−</span> task 2 can't use task 1's code<br>
+    <span class="con">−</span> many small PRs</div>
+  <div class="mini bad"><h4>✗ One container, one long AI session</h4>
+    <span class="pro">+</span> set up once<br>
+    <span class="con">−</span> the AI's memory fills up, later tasks get worse<br>
+    <span class="con">−</span> one mistake spreads to all later tasks</div>
+  <div class="mini good"><h4>✓ One per story + repo, fresh session per task</h4>
+    <span class="pro">+</span> set up once<br>
+    <span class="pro">+</span> clean AI memory for every task<br>
+    <span class="pro">+</span> tests between tasks catch errors early<br>
+    <span class="pro">+</span> one PR, easy to review<br>
+    <span class="con">−</span> tasks run one after another, not at the same time</div>
+</div>
+
+<h3>B — Who pays for the AI? <span class="pick">Pick: the team's Anthropic API, separate key</span></h3>
+<table>
+  <tr><th style="width:24%">Option</th><th style="width:38%">Good</th><th>Bad</th></tr>
+  <tr><td>✗ Developers' or Ali's Claude Code subscriptions</td>
+    <td class="pro">No extra bill</td>
+    <td class="con"><b>Not allowed for automation.</b> Anthropic: subscriptions are for one person's own use; automated services must use an API key.</td></tr>
+  <tr><td>✓ <b>Anthropic API</b> (the team already uses it)</td>
+    <td class="pro">Already set up and paid for · newest models first · works with Claude Code directly</td>
+    <td class="con">The key is a secret we must keep safe · billed outside GCP</td></tr>
+  <tr><td>Vertex AI (Claude through our GCP)</td>
+    <td class="pro">On the GCP bill · no key to store</td>
+    <td class="con">Access request takes 1–2 days · usage limits can be low · a second Claude bill</td></tr>
+</table>
+<p>We use a <b>separate key with a monthly spend limit</b>, so M5's cost is visible on its own and a leaked key can't spend more
+than the limit. Moving to Vertex later is only a settings change.</p>
+
+<h3>C — Which AI tool writes the code? <span class="pick">Pick: Claude Code, compared with a DeepSeek tool</span></h3>
+<table>
+  <tr><th style="width:24%">Option</th><th style="width:38%">Good</th><th>Bad</th></tr>
+  <tr><td>✓ <b>Claude Code</b> (headless)</td>
+    <td class="pro">Same tool the developers use · reads CLAUDE.md and skills by itself · built-in limits · nothing to build</td>
+    <td class="con">Costs more per task than DeepSeek</td></tr>
+  <tr><td>✓ for comparison: <b>open-source tool on DeepSeek</b> (Aider or OpenHands)</td>
+    <td class="pro">Nothing to build · uses our DeepSeek · cheaper</td>
+    <td class="con">Needs a small adapter (below) · no Claude skills · DeepSeek sometimes returns broken answers (2 of 6 backlog calls today)</td></tr>
+  <tr><td>✗ Build our own coding AI on the gateway</td>
+    <td class="pro">Full control · cheap model</td>
+    <td class="con">Weeks of work and maintenance · likely weaker than ready-made tools</td></tr>
+  <tr><td>Later, maybe: Claude Agent SDK</td>
+    <td class="pro">Same engine as Claude Code, more control</td>
+    <td class="con">Only worth it if Claude Code becomes limiting</td></tr>
+</table>
+
+<div class="box key">
+<b>Can the open-source tool use our current DeepSeek (Cloudflare Worker)?</b> Yes, with a small adapter.
+The tools expect the standard "OpenAI" format. Our Worker is almost the same, but uses a different password header
+and wraps its answer in an extra layer. The adapter translates both ways. <b>The Worker and the gateway do not change.</b>
+<div class="flow" style="margin-top:7px">
+  <div class="step ai"><b>Aider / OpenHands</b>open-source coding tool</div><div class="arr" style="font-size:8pt;text-align:center">standard<br>format →</div>
+  <div class="step"><b>Adapter</b>~50 lines, on Ali's PC: swaps the header, unwraps the answer, retries errors</div><div class="arr" style="font-size:8pt;text-align:center">our<br>format →</div>
+  <div class="step old"><b>Cloudflare Worker</b>unchanged</div><div class="arr">→</div>
+  <div class="step old"><b>DeepSeek</b></div>
+</div>
+<span class="muted">To check in the first test: whether the Worker allows long answers (today the gateway asks for max 8,000 tokens)
+and big inputs (coding tools send many files at once). Gemini CLI only works with Gemini, not through this Worker.</span>
+</div>
+
+<div class="box ok"><b>How we decide C with numbers:</b> give the same 3–5 small tasks to both tools and compare
+<b>tests passing · review comments · rework needed · cost per task</b>. We only build our own tool if the numbers say so.</div>
+
+<h3>D — Who chooses the tasks for the AI? <span class="pick">Pick: a lead, per task</span></h3>
+<p>The AI never picks work itself. A lead adds the label <code>ai-code</code> to small, clear tasks.
+Unclear requirements, risky data changes and heavy UI work stay with developers (they can still use Mode 1).</p>
+
+<h3>E — Where do we test first? <span class="pick">Pick: Docker on Ali's PC</span></h3>
+<div class="cont">
+  <h4>Test setup on Ali's PC (Docker)</h4>
+  <div class="row">
+    <div class="task"><b>Container 1 · Claude Code</b><br>login: Ali's token or a small team key</div>
+    <div class="arr">→</div>
+    <div class="check">Ali-Test-Repo<br>branch <code>ai/TEST-1</code></div>
+    <div class="arr">←</div>
+    <div class="task"><b>Container 2 · Aider/OpenHands</b><br>→ adapter → our DeepSeek Worker</div>
+  </div>
+  <div class="row"><div class="check">same tasks for both → Ali compares the PRs, test results and cost</div><div class="arr">→</div><div class="check">later: same containers on GCP, only the key changes</div></div>
+</div>
+<table>
+  <tr><th style="width:24%">Login for Claude Code</th><th style="width:38%">Good</th><th>Bad</th></tr>
+  <tr><td>Ali's own Claude Code login (<code>claude setup-token</code>)</td>
+    <td class="pro">Free · ready today · fine for Ali's personal tests</td>
+    <td class="con">Uses Ali's plan limits · only for personal tests, never for team work or the real pipeline</td></tr>
+  <tr><td>✓ <b>Small team API key</b> ($10–20 limit)</td>
+    <td class="pro">Same as the real setup · clearly allowed · exact cost per task</td>
+    <td class="con">Someone has to create the key</td></tr>
+  <tr><td>✗ Go straight to GCP</td>
+    <td class="pro">Real setup from day one</td>
+    <td class="con">Cloud work before we know it works · slower to fix · costs money while learning</td></tr>
+</table>
+<p class="muted">Keys and tokens are given to the container when it starts. They are never saved in the image or in git.</p>
+
+</body>
+</html>
