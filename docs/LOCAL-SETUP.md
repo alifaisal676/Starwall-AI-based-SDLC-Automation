@@ -76,6 +76,15 @@ The report is written to `reports/SW-4229-AI-vs-Team-data.md`.
 To review by hand instead: in n8n, open an execution of "M1", or open the review link
 `http://localhost:5678/webhook/sw-review?token=...` (the token is in the `sdlc.approval_requests` table).
 
+## If something goes wrong
+- **Port already in use** (5432 or 5678): you probably run Postgres or n8n already. Stop it, or change the left
+  side of the port in `docker-compose.yml` (e.g. `127.0.0.1:5433:5432`).
+- **`python` not found** on Windows: use `py` instead.
+- **Mac/Linux**: install PowerShell (`pwsh`) for step 5, or run the same `docker compose exec n8n n8n import:workflow`
+  commands that `scripts/deploy-workflows.ps1` runs.
+- **Credentials import fails**: create the n8n owner account at http://localhost:5678 first, then run it again.
+- **A run fails**: open http://localhost:5678 → Executions to see which step failed, and send Ali a screenshot.
+
 ## Good to know
 - Stop: `docker compose down` (your data stays). Reset everything: `docker compose down -v`.
 - Don't run `deploy-workflows.ps1` while a story is running: it restarts n8n.
