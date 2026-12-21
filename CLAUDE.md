@@ -70,7 +70,7 @@ Jira (story with trigger label) ──> n8n (local, Docker) ──X-Api-Key─�
 ### Lambdas: `lambda ftns/` (AWS account 646113158085, role `lambda-exec-role-aitest`)
 | Function | Purpose | Trigger |
 |---|---|---|
-| `alifaisal_code_finder` | M2: pins a branch to a commit; the AI searches and reads files (max 10 rounds, 15 files); returns `{repo, branch, commit, summary, relevant_files[], unknowns[], files_read[]}`. Files it never opened are demoted to unknowns. | Function URL, called by n8n |
+| `alifaisal_code_finder` | M2: pins a branch to a commit; the AI searches and reads files (max 10 rounds, 15 files); returns `{repo, branch, commit, summary, relevant_files[], unknowns[], files_read[]}`. Files it never opened are demoted to unknowns. Repo notes: CLAUDE.md + `.ai-review/context.md` (both, ≤40k chars) and optional env `WORK_BRANCHES` JSON. Editable source: `lambda-src/alifaisal_code_finder/` (change of 2026-12-21, see its DEPLOY.md). | Function URL, called by n8n |
 | `alifaisal_specs_writer` | M3: writes `designs/<KEY>/v<N>/{spec.md, plan.md, diagrams.md, approval.json}` to **`sw-specs`** (us-east-2, `main`) as one commit. Never overwrites. Requires `approved_by`. Replaces `\| Status \| Pending architect approval \|` in the docs. | Function URL, called by n8n |
 | `alifaisal_repo_docs_collector` | One-off: collects CLAUDE.md/README/AGENTS.md/.claude/ and `.ai-review/context.md` from all repos | Function URL |
 | `alifaisal_pr_reviewer` (+`_test`, DRY_RUN) | Phase 1 PR review bot: comments with severities, reads `.ai-review/context.md` from the target branch | CodeCommit PR events |
