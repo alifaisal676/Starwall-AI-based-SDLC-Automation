@@ -3,6 +3,13 @@
 About 20 minutes. Everything runs locally in Docker. In the default **dry_run** mode, nothing is written to Jira
 or to the `sw-specs` repo, so it is safe to experiment.
 
+## Checklist
+- [ ] Access to this GitHub repo (Ali adds you as a collaborator)
+- [ ] From Ali, sent privately: `GATEWAY_API_KEY` and `CODE_FINDER_URL`
+- [ ] Your own Jira API token and Figma token
+- [ ] Docker Desktop, Git and Python installed
+- [ ] Steps 2–7 below
+
 ## 1. Install
 - **Docker Desktop** (with WSL2 on Windows), and start it.
 - **Git** and **Python 3.10+** (no extra Python packages needed).
@@ -21,7 +28,9 @@ Copy `.env.example` to `.env` and fill it in. **Never commit `.env`** (it is git
 | `POSTGRES_USER` | keep `sdlc_admin` (the test tools expect it) |
 | `POSTGRES_PASSWORD`, `N8N_ENCRYPTION_KEY` | make up two long random strings, keep them |
 | `TZ` | `Asia/Karachi` |
-| `GATEWAY_API_KEY`, `CODE_FINDER_URL`, `SPECS_WRITER_URL` | ask Ali (sent privately, not by email/chat history) |
+| `GATEWAY_API_KEY`, `CODE_FINDER_URL` | from Ali, sent privately |
+| `SPECS_WRITER_URL`, `DOCS_COLLECTOR_URL` | leave empty (not used in dry_run) |
+| `CLOUDFLARE_WORKER_URL`, `CLOUDFLARE_WORKER_KEY` | leave as they are (only for the local test gateway) |
 | `JIRA_BASE_URL` | `https://mystarwall.atlassian.net` |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN` | **your own** Jira account: https://id.atlassian.com/manage-profile/security/api-tokens |
 | `FIGMA_TOKEN` | your own Figma token (Settings → Security → Personal access tokens, read-only) |
