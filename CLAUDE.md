@@ -200,8 +200,8 @@ SW-3480 run: ~500k input tokens for the code finder (3 repos), 15 AI tasks / 31 
 
 ## Environment (new laptop, Windows 11, PowerShell)
 Installed (2026-12-18): Git 2.56, Python 3.15 (user PATH), Docker Desktop 29.10 + Compose v5.8 on WSL2. No Node
-(not needed: n8n runs in Docker). This folder is a git repo (`main`), but nothing is committed and there is no remote yet. Add a private remote
-so local work can't be lost again.
+(not needed: n8n runs in Docker). This folder is a git repo (`main`), pushed to GitHub `alifaisal676/Starwall-AI-based-SDLC-Automation`.
+Setup for other developers: `docs/LOCAL-SETUP.md` (+ `scripts/setup-credentials.py`).
 
 ## Access
 - AWS console and GCP console: Ali has access. AWS CLI is not configured; permissions must be requested from Hamza. Not needed
