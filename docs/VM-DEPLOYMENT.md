@@ -24,32 +24,9 @@ Values used below (change if Hamza prefers others): project `starwall-450914`, r
 
 ---
 
-## 1. Create the VM (Hamza, in Cloud Shell or a terminal with gcloud)
-```
-PROJECT=starwall-450914; REGION=us-central1; ZONE=us-central1-a
-gcloud config set project $PROJECT
-gcloud services enable compute.googleapis.com storage.googleapis.com iap.googleapis.com
-
-# a robot user for the VM, allowed only to write backups
-gcloud iam service-accounts create sdlc-n8n-vm --display-name="SDLC n8n VM"
-SA=sdlc-n8n-vm@$PROJECT.iam.gserviceaccount.com
-gcloud storage buckets create gs://starwall-sdlc-backups --location=$REGION --uniform-bucket-level-access
-gcloud storage buckets add-iam-policy-binding gs://starwall-sdlc-backups --member=serviceAccount:$SA --role=roles/storage.objectAdmin
-
-# fixed address + the VM
-gcloud compute addresses create sdlc-n8n-ip --region=$REGION
-IP=$(gcloud compute addresses describe sdlc-n8n-ip --region=$REGION --format='value(address)'); echo $IP
-gcloud compute instances create sdlc-n8n --zone=$ZONE --machine-type=e2-medium \
-  --image-family=debian-12 --image-project=debian-cloud --boot-disk-size=30GB --boot-disk-type=pd-balanced \
-  --address=$IP --service-account=$SA --scopes=cloud-platform --tags=sdlc-n8n --labels=owner=ali-faisal
-
-# open only web (80/443) to everyone, and SSH only through Google's IAP gate
-gcloud compute firewall-rules create sdlc-allow-web --direction=INGRESS --action=allow --rules=tcp:80,tcp:443 \
-  --source-ranges=0.0.0.0/0 --target-tags=sdlc-n8n
-gcloud compute firewall-rules create sdlc-allow-iap-ssh --direction=INGRESS --action=allow --rules=tcp:22 \
-  --source-ranges=35.235.240.0/20 --target-tags=sdlc-n8n
-```
-Write down the IP. Your web address is the IP with dashes: e.g. `34.123.45.67` → `34-123-45-67.sslip.io`.
+## 1. Create the VM (Hamza)
+Hamza follows **[HAMZA-GCP-SETUP.md](HAMZA-GCP-SETUP.md)** (~15 min): VM, fixed IP, backup bucket, firewall and
+Ali's permissions. Write down the IP. Your web address is the IP with dashes: e.g. `34.123.45.67` → `34-123-45-67.sslip.io`.
 
 ## 2. Log in to the VM and install Docker
 ```
