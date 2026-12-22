@@ -35,6 +35,8 @@ Copy `.env.example` to `.env` and fill it in. **Never commit `.env`** (it is git
 | `JIRA_EMAIL`, `JIRA_API_TOKEN` | **your own** Jira account: https://id.atlassian.com/manage-profile/security/api-tokens |
 | `FIGMA_TOKEN` | your own Figma token (Settings → Security → Personal access tokens, read-only) |
 | `TEAMS_WEBHOOK_URL` | leave empty (see step 6) |
+| `JIRA_EVENT_SECRET` | make up a long random string (only used if Jira signals are set up) |
+| `N8N_PUBLIC_URL`, `PUBLIC_HOST`, `COMPOSE_FILE` | leave empty / commented (only for the GCP VM) |
 
 ## 4. Start n8n + Postgres
 ```
@@ -48,7 +50,7 @@ The database schema is created automatically on the first start.
 python scripts/setup-credentials.py
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-workflows.ps1
 ```
-The first creates the 4 n8n credentials from `.env`; the second imports and activates the workflows and restarts n8n.
+The first creates the 5 n8n credentials from `.env`; the second imports and activates the workflows and restarts n8n.
 
 ## 6. Settings (one time)
 ```

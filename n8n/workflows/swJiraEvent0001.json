@@ -1,0 +1,336 @@
+{
+  "id": "swJiraEvent0001",
+  "name": "SW-Jira events (auto-start labelled stories)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-jira-event",
+        "responseMode": "onReceived",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "7f56a1dd-bb46-5e84-b053-8c3c3b7fcb5d",
+      "name": "Jira signal (POST sw-jira-event)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swJiraEventKey1",
+          "name": "Jira event secret"
+        }
+      },
+      "webhookId": "59376841-639c-529f-8672-4afc2c7b4e4c"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.get_settings() as s",
+        "options": {
+          "queryReplacement": "={{ [] }}"
+        }
+      },
+      "id": "ecebbb0a-aa60-5b1c-84ff-55e8cf7cd320",
+      "name": "Settings (signal)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = ($('Settings (signal)')).first().json.s;\nif (String(s.auto_start) !== 'true') return [];\nconst q = (v) => '\"' + String(v).replace(/[\"\\\\]/g, '\\\\$&') + '\"';\nconst types = String(s.trigger_issue_types || 'Story').split(',').map(t => q(t.trim())).join(', ');\nconst base = `project = ${q($env.JIRA_PROJECT_KEY || 'SW')} AND labels = ${q(s.trigger_label)} AND issuetype in (${types})`;\n\nconst b = $('Jira signal (POST sw-jira-event)').first().json.body || {};\nconst key = String(b.key || (b.issue && b.issue.key) || '').trim().toUpperCase();\nif (!/^[A-Z][A-Z0-9]+-\\d{1,7}$/.test(key)) return [];\nreturn [{ json: { jql: `${base} AND key = ${key}` } }];"
+      },
+      "id": "d524732d-8a4d-5461-a72d-f97f5c16c2e1",
+      "name": "Search for this story",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "dba1fef0-82a1-58c4-a641-aa9760c5407e",
+      "name": "Every 30 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.get_settings() as s",
+        "options": {
+          "queryReplacement": "={{ [] }}"
+        }
+      },
+      "id": "96f3d705-8788-5ab5-aa73-0533e3c477bb",
+      "name": "Settings (catch-up)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        250
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = ($('Settings (catch-up)')).first().json.s;\nif (String(s.auto_start) !== 'true') return [];\nconst q = (v) => '\"' + String(v).replace(/[\"\\\\]/g, '\\\\$&') + '\"';\nconst types = String(s.trigger_issue_types || 'Story').split(',').map(t => q(t.trim())).join(', ');\nconst base = `project = ${q($env.JIRA_PROJECT_KEY || 'SW')} AND labels = ${q(s.trigger_label)} AND issuetype in (${types})`;\n\nreturn [{ json: { jql: `${base} ORDER BY created ASC` } }];"
+      },
+      "id": "b556c799-b820-5f53-8ddd-0d39b6e1a5ad",
+      "name": "Search for labelled stories",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.JIRA_BASE_URL }}/rest/api/3/search/jql?jql={{ encodeURIComponent($json.jql) }}&fields=summary&maxResults=100",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth"
+      },
+      "id": "2ea98f32-85c6-5b28-b949-08b7d4473333",
+      "name": "Jira: search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        120
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "swJiraAli000001",
+          "name": "Jira (Ali)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const seen = new Set(); const stories = [];\nfor (const it of $input.all()) for (const i of (it.json.issues || [])) {\n  if (seen.has(i.key)) continue; seen.add(i.key);\n  stories.push({ key: i.key, title: (i.fields || {}).summary || i.key });\n}\nreturn stories.length ? [{ json: { stories } }] : [];"
+      },
+      "id": "3b4a8eb7-2dee-545c-8a0c-433b4046b209",
+      "name": "Stories found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.claim_stories($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "00e9721d-0b28-5603-85f2-464c685899a8",
+      "name": "Claim stories",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1120,
+        120
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return ($input.first().json.r.claimed || []).map(key => ({ json: { key } }));"
+      },
+      "id": "da48cd53-fe54-5f37-9376-fda9f42a67e4",
+      "name": "Only newly claimed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/sw-m1",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.key }) }}"
+      },
+      "id": "42fe7ea5-10c4-584d-81c7-284e6c85c64a",
+      "name": "Start M1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        120
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Jira signal (POST sw-jira-event)": {
+      "main": [
+        [
+          {
+            "node": "Settings (signal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings (signal)": {
+      "main": [
+        [
+          {
+            "node": "Search for this story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search for this story": {
+      "main": [
+        [
+          {
+            "node": "Jira: search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 30 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings (catch-up)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings (catch-up)": {
+      "main": [
+        [
+          {
+            "node": "Search for labelled stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search for labelled stories": {
+      "main": [
+        [
+          {
+            "node": "Jira: search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jira: search": {
+      "main": [
+        [
+          {
+            "node": "Stories found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stories found": {
+      "main": [
+        [
+          {
+            "node": "Claim stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim stories": {
+      "main": [
+        [
+          {
+            "node": "Only newly claimed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only newly claimed": {
+      "main": [
+        [
+          {
+            "node": "Start M1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "swErrors0000001"
+  },
+  "pinData": {}
+}

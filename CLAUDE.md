@@ -165,12 +165,17 @@ Each step calls one `sdlc.*` function (jsonb in, jsonb out; `db/schema/002`, `00
 
 | Workflow | Webhooks | Does |
 |---|---|---|
-| swM1Analysis001 | `sw-m1` {key}, `sw-m1-publish` | Jira fetch → choose-repos → code finder per repo → analyze → review gate; publish = M1 comment + labels, then starts M3 |
+| swM1Analysis001 | `sw-m1` {key}, `sw-m1-publish`, `sw-m1-revise` | Jira fetch → choose-repos → code finder per repo → analyze → review gate; publish = M1 comment + labels, then starts M3; revise = new analysis version from the same findings + reviewer notes |
 | swM3Design00001 | `sw-m3` {key, revise?, notes?}, `sw-m3-publish` | generate-design → gate; publish = spec/plan/diagrams.md + Kroki SVGs → specs_writer (only if `specs_write_mode=live`) → comment → starts M4 |
 | swM4Backlog0001 | `sw-m4`, `sw-m4-publish` | generate-backlog → gate; publish = one Task per item, Relates links (only for created tasks), story comment, story done |
 | swReview0000001 | GET `sw-review?token=`, POST `sw-decide` (form: token, decision=approved\|rejected\|revise, actor, notes) | review page + decision → next step |
 | swJiraWrite0001 | `sw-jira-write` | the only path to Jira; idempotent, dry_run aware |
 | swErrors0000001 | error trigger | Teams alert |
+| swJiraEvent0001 | `sw-jira-event` (header X-Webhook-Secret, credential `Jira event secret`) + every 30 min | auto-start: Jira Automation signal or catch-up search for `trigger_label` Stories → `sdlc.claim_stories` (never twice, max `auto_start_max`) → `sw-m1`. Only when setting `auto_start=true` (false on laptops) |
+
+Deployment (2026-12-22): `docs/VM-DEPLOYMENT.md` (GCP VM, Caddy doorman `docker-compose.vm.yml` + `deploy/Caddyfile` opens only
+sw-review, sw-decide, sw-jira-event; editor via IAP SSH tunnel; `N8N_PUBLIC_URL` for review links; `deploy/backup.sh`).
+Gate test (dry_run): `python tools/gate_test.py <unprocessed story>` (signal, revise/approve at M1/M3/M4, retry, reject).
 
 Figma: the screens are NOT linked in Jira. They live in the MyStarWall file (`y6PAJQbdx0pwDtiI1RGvGU`, setting `figma_file_key`),
 page "December Sprint", one section per story named `<code> · <KEY> · <name>`. M3 picks the copy with a "Story notes" frame,

@@ -13,7 +13,7 @@ if ($Ids) { $files = $files | Where-Object { $Ids -contains $_.BaseName } }
 foreach ($f in $files) {
     docker compose exec -T n8n n8n import:workflow --input=/backup/workflows/$($f.Name) | Select-String -Pattern 'import' | Out-Host
     $wf = Get-Content $f.FullName -Raw | ConvertFrom-Json
-    $hasTrigger = $wf.nodes | Where-Object { $_.type -in 'n8n-nodes-base.webhook', 'n8n-nodes-base.errorTrigger' }
+    $hasTrigger = $wf.nodes | Where-Object { $_.type -in 'n8n-nodes-base.webhook', 'n8n-nodes-base.errorTrigger', 'n8n-nodes-base.scheduleTrigger' }
     if ($hasTrigger) {
         docker compose exec -T n8n n8n publish:workflow --id=$($wf.id) | Select-String -Pattern 'ublish' | Out-Host
     }

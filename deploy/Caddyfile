@@ -1,0 +1,10 @@
+# Only these three n8n addresses are reachable from the internet. Everything else: 404.
+{$PUBLIC_HOST} {
+	@open path /webhook/sw-review /webhook/sw-decide /webhook/sw-jira-event
+	handle @open {
+		reverse_proxy n8n:5678
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

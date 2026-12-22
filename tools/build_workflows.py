@@ -15,6 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 from wf import Workflow, JIRA, LOCAL  # noqa: E402
 from js_lib import ADF_TO_TEXT, ADF_BUILD, HTML, COMBINE_FINDINGS, TEAMS_CARD, FIGMA_TEXT  # noqa: E402
+from wf import _id  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "n8n", "workflows")
 
@@ -31,14 +32,14 @@ const e = $input.first().json;
 const wfName = (e.workflow && e.workflow.name) || 'unknown workflow';
 const msg = (e.execution && e.execution.error && e.execution.error.message) || 'unknown error';
 const node = (e.execution && e.execution.lastNodeExecuted) || '';
-const url = `${$env.N8N_PUBLIC_URL}/workflow/${e.workflow && e.workflow.id}/executions/${e.execution && e.execution.id}`;
+const url = `${$env.N8N_EDITOR_URL || 'http://localhost:5678'}/workflow/${e.workflow && e.workflow.id}/executions/${e.execution && e.execution.id}`;
 return [{ json: { card: { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {
   $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',
   body: [
     { type: 'TextBlock', text: `⚠️ n8n workflow failed: ${wfName}`, weight: 'Bolder', wrap: true, color: 'Attention' },
     { type: 'TextBlock', text: `Step: ${node}\n\n${msg}`.slice(0, 1500), wrap: true },
   ],
-  actions: [{ type: 'Action.OpenUrl', title: 'Open the execution (local)', url }],
+  actions: [{ type: 'Action.OpenUrl', title: 'Open the execution (n8n editor)', url }],
 } }] } } }];
 """, (240, 0))
     w.http("Teams: alert", "POST", "={{ $env.TEAMS_WEBHOOK_URL }}", (480, 0), "JSON.stringify($json.card)",
@@ -151,13 +152,23 @@ const card = { type: 'message', attachments: [{ contentType: 'application/vnd.mi
       { title: 'Version', value: 'v' + saved.version },
     ] },
     { type: 'TextBlock', text: a.summary, wrap: true },
-    { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },
   ],
   actions: [
     { type: 'Action.OpenUrl', title: 'Review and approve', url: review },
     { type: 'Action.OpenUrl', title: 'Open in Jira', url: jira },
   ],
 } }] };
+return [{ json: { card } }];
+"""
+
+M1_REVISE_TEAMS = TEAMS_CARD + r"""
+const c = $('Revise context').first().json.c;
+if (String(c.settings.teams_notify) !== 'true') return [];
+const a = $('Gateway: analyze again').first().json.analysis;
+const saved = $('Save new analysis').first().json.r;
+const card = teamsCard(`M1 analysis revised, ready for review: ${c.key} (v${saved.version})`, c.title, [
+  ['Readiness', a.readiness], ['Questions', (a.questions || []).length], ['Revision', `v${c.previous_version} → v${saved.version}, with reviewer notes`],
+], a.summary, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);
 return [{ json: { card } }];
 """
 
@@ -292,6 +303,26 @@ return [{ json: { code_findings: combineFindings(choice, results) } }];
            "JSON.stringify($('Build Jira comment').first().json.next)", timeout=30000, on_error="continueRegularOutput")
     w.chain("Publish request", "Load approved analysis", "Build Jira comment", "Post comment (via Jira writer)",
             "Swap labels (via Jira writer)", "Start M3 design")
+
+    # ---- revise: the reviewer sent the analysis back with notes -> new version (same code findings, no new search)
+    y = 700
+    w.webhook("Revise request", "sw-m1-revise", (0, y))
+    w.sql("Revise context", "select sdlc.analysis_revise_context($1::jsonb) as c", "[JSON.stringify($json.body)]", (200, y))
+    w.gateway("Gateway: analyze again", "/analyze-requirement",
+              "JSON.stringify({ key: $json.c.key, title: $json.c.title, "
+              "description: ($json.c.snapshot.description || '') + '\\n\\n---\\nREVIEWER NOTES on analysis v' + "
+              "$json.c.previous_version + ' (a reviewer sent it back; address every point):\\n' + $json.c.notes + "
+              "'\\n\\nPrevious analysis summary: ' + (($json.c.previous_analysis || {}).summary || ''), "
+              "acceptance_criteria: $json.c.snapshot.acceptance_criteria || '', code_findings: $json.c.code_findings, "
+              "provider: $json.c.snapshot.provider || '' })", (400, y))
+    w.sql("Save new analysis", "select sdlc.save_analysis($1::jsonb) as r",
+          "[JSON.stringify({ key: $('Revise context').first().json.c.key, response: $json, status: 'ok', "
+          "code_findings: $('Revise context').first().json.c.code_findings, execution: $execution.id })]", (600, y))
+    w.code("Teams message (revision)", M1_REVISE_TEAMS, (800, y))
+    w.http("Teams: ask for review again", "POST", "={{ $env.TEAMS_WEBHOOK_URL }}", (1000, y),
+           "JSON.stringify($json.card)", timeout=30000, on_error="continueRegularOutput")
+    w.chain("Revise request", "Revise context", "Gateway: analyze again", "Save new analysis",
+            "Teams message (revision)", "Teams: ask for review again")
     return w
 
 
@@ -362,7 +393,7 @@ if (r.subject_kind === 'analysis') {
 if ((r.history || []).length) body += '<h2>Decisions so far</h2>' + list(r.history.map(h => `${h.kind} v${h.version || '-'}: ${h.decision} by ${h.actor}${h.notes ? ' – ' + h.notes : ''}`));
 
 if (r.status === 'open') {
-  const canRevise = r.subject_kind === 'design' || r.subject_kind === 'backlog';
+  const canRevise = ['analysis', 'design', 'backlog'].includes(r.subject_kind);
   body += `<h2>Your decision</h2><form class="card" method="post" action="${$env.N8N_PUBLIC_URL}/webhook/sw-decide">
     <input type="hidden" name="token" value="${esc(r.token)}">
     <label>Your name</label><input name="actor" required placeholder="e.g. Ali Faisal">
@@ -386,6 +417,7 @@ const next = {
   'design:revise':     [2, 'A new design version is being generated with your notes. You will get a new review link in Teams.'],
   'backlog:approved':  [3, 'The task list is approved. The Jira tasks are being created.'],
   'backlog:revise':    [4, 'A new task list is being generated with your notes. You will get a new review link in Teams.'],
+  'analysis:revise':   [5, 'A new analysis version is being generated with your notes. You will get a new review link in Teams.'],
 }[`${r.subject_kind}:${r.decision}`] || [9, 'Your decision was recorded. The pipeline stops here for this story.'];
 const mode = r.settings.jira_write_mode === 'live' ? '' : ' (Jira write mode is dry_run: nothing is written to Jira, it is only recorded.)';
 return [{ json: { route: next[0], event: { key: r.key, subject_id: r.subject_id, version: r.version, actor: r.actor, notes: r.notes || '' },
@@ -406,10 +438,11 @@ def review():
     w.sql("Record decision", "select sdlc.record_decision($1::jsonb) as r", "[JSON.stringify($json.body)]", (220, y))
     w.code("Decide next step", DECIDE_RESULT, (440, y))
     w.respond_html("Show result", (660, y))
-    w.switch("Next step", "$('Decide next step').first().json.route > 4 ? 5 : $('Decide next step').first().json.route",
-             6, (880, y))
-    targets = ["sw-m1-publish", "sw-m3-publish", "sw-m3", "sw-m4-publish", "sw-m4"]
-    names = ["Publish analysis (M1)", "Publish design (M3)", "Revise design (M3)", "Create tasks (M4)", "Revise tasks (M4)"]
+    w.switch("Next step", "$('Decide next step').first().json.route > 5 ? 6 : $('Decide next step').first().json.route",
+             7, (880, y))
+    targets = ["sw-m1-publish", "sw-m3-publish", "sw-m3", "sw-m4-publish", "sw-m4", "sw-m1-revise"]
+    names = ["Publish analysis (M1)", "Publish design (M3)", "Revise design (M3)", "Create tasks (M4)", "Revise tasks (M4)",
+             "Revise analysis (M1)"]
     for i, (t, n) in enumerate(zip(targets, names)):
         body = "JSON.stringify({ ...$('Decide next step').first().json.event" + (
             ", revise: true" if "Revise" in n else "") + " })"
@@ -738,7 +771,70 @@ def m4():
     return w
 
 
+# =====================================================================================  SW-Jira events
+# Stories start by themselves when they carry the trigger label (only if setting auto_start = true):
+#  * Jira signal: a Jira Automation rule POSTs {"key": "{{issue.key}}"} to /webhook/sw-jira-event with header
+#    X-Webhook-Secret (n8n credential "Jira event secret").
+#  * Catch-up every 30 minutes, for signals missed while the VM was off.
+# Jira is always asked again (the label and type must really be there), and claim_story() makes sure a story
+# that is already running, waiting or finished is never started twice (claim_stories, max auto_start_max per run).
+EVENT_SEARCH = r"""
+const s = (__SETTINGS__).first().json.s;
+if (String(s.auto_start) !== 'true') return [];
+const q = (v) => '"' + String(v).replace(/["\\]/g, '\\$&') + '"';
+const types = String(s.trigger_issue_types || 'Story').split(',').map(t => q(t.trim())).join(', ');
+const base = `project = ${q($env.JIRA_PROJECT_KEY || 'SW')} AND labels = ${q(s.trigger_label)} AND issuetype in (${types})`;
+__BODY__
+"""
+EVENT_SIGNAL = EVENT_SEARCH.replace("__SETTINGS__", "$('Settings (signal)')").replace("__BODY__", r"""
+const b = $('Jira signal (POST sw-jira-event)').first().json.body || {};
+const key = String(b.key || (b.issue && b.issue.key) || '').trim().toUpperCase();
+if (!/^[A-Z][A-Z0-9]+-\d{1,7}$/.test(key)) return [];
+return [{ json: { jql: `${base} AND key = ${key}` } }];
+""")
+EVENT_CATCHUP = EVENT_SEARCH.replace("__SETTINGS__", "$('Settings (catch-up)')").replace("__BODY__", r"""
+return [{ json: { jql: `${base} ORDER BY created ASC` } }];
+""")
+EVENT_KEYS = r"""
+const seen = new Set(); const stories = [];
+for (const it of $input.all()) for (const i of (it.json.issues || [])) {
+  if (seen.has(i.key)) continue; seen.add(i.key);
+  stories.push({ key: i.key, title: (i.fields || {}).summary || i.key });
+}
+return stories.length ? [{ json: { stories } }] : [];
+"""
+EVENT_SECRET = {"httpHeaderAuth": {"id": "swJiraEventKey1", "name": "Jira event secret"}}
+
+
+def jira_event():
+    w = Workflow("swJiraEvent0001", "SW-Jira events (auto-start labelled stories)")
+    w.add("Jira signal (POST sw-jira-event)", "n8n-nodes-base.webhook", 2,
+          {"httpMethod": "POST", "path": "sw-jira-event", "responseMode": "onReceived",
+           "authentication": "headerAuth", "options": {}},
+          (0, 0), creds=EVENT_SECRET, webhookId=_id("swJiraEvent0001", "hook/sw-jira-event"))
+    w.sql("Settings (signal)", "select sdlc.get_settings() as s", "[]", (220, 0))
+    w.code("Search for this story", EVENT_SIGNAL, (440, 0))
+    w.add("Every 30 minutes", "n8n-nodes-base.scheduleTrigger", 1.2,
+          {"rule": {"interval": [{"field": "minutes", "minutesInterval": 30}]}}, (0, 250))
+    w.sql("Settings (catch-up)", "select sdlc.get_settings() as s", "[]", (220, 250))
+    w.code("Search for labelled stories", EVENT_CATCHUP, (440, 250))
+    w.http("Jira: search", "GET",
+           "={{ $env.JIRA_BASE_URL }}/rest/api/3/search/jql?jql={{ encodeURIComponent($json.jql) }}"
+           "&fields=summary&maxResults=100", (680, 120),
+           creds=JIRA, timeout=60000, auth="httpBasicAuth")
+    w.code("Stories found", EVENT_KEYS, (900, 120))
+    w.sql("Claim stories", "select sdlc.claim_stories($1::jsonb) as r", "[JSON.stringify($json)]", (1120, 120))
+    w.code("Only newly claimed", "return ($input.first().json.r.claimed || []).map(key => ({ json: { key } }));",
+           (1340, 120))
+    w.http("Start M1", "POST", f"{LOCAL}/sw-m1", (1560, 120), "JSON.stringify({ key: $json.key })", timeout=30000,
+           on_error="continueRegularOutput")
+    w.chain("Jira signal (POST sw-jira-event)", "Settings (signal)", "Search for this story", "Jira: search")
+    w.chain("Every 30 minutes", "Settings (catch-up)", "Search for labelled stories", "Jira: search")
+    w.chain("Jira: search", "Stories found", "Claim stories", "Only newly claimed", "Start M1")
+    return w
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for wf in (errors(), jira_write(), m1(), review(), m3(), m4()):
+    for wf in (errors(), jira_write(), m1(), review(), m3(), m4(), jira_event()):
         print(wf.save(OUT))

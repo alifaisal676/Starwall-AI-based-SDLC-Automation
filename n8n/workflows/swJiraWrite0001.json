@@ -1,11 +1,7 @@
 {
-  "updatedAt": "2026-12-18T16:19:38.346Z",
-  "createdAt": "2026-12-18T16:19:38.346Z",
   "id": "swJiraWrite0001",
   "name": "SW-Jira write (dry-run aware, idempotent)",
-  "description": null,
-  "active": true,
-  "isArchived": false,
+  "active": false,
   "nodes": [
     {
       "parameters": {
@@ -234,38 +230,5 @@
     "saveManualExecutions": true,
     "errorWorkflow": "swErrors0000001"
   },
-  "staticData": null,
-  "meta": null,
-  "nodeGroups": [],
-  "pinData": {},
-  "versionId": "4101a6b9-ef72-4b83-ac1d-8e8ac0cbead9",
-  "activeVersionId": "4101a6b9-ef72-4b83-ac1d-8e8ac0cbead9",
-  "versionCounter": 1,
-  "triggerCount": 1,
-  "sourceWorkflowId": null,
-  "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-12-18T16:19:38.346Z",
-      "createdAt": "2026-12-18T16:19:38.346Z",
-      "role": "workflow:owner",
-      "workflowId": "swJiraWrite0001",
-      "projectId": "g8jkEO8Y2wUlKCA0",
-      "project": {
-        "updatedAt": "2026-12-18T16:03:04.076Z",
-        "createdAt": "2026-12-18T15:54:34.908Z",
-        "id": "g8jkEO8Y2wUlKCA0",
-        "name": "Ali Khan <ali.khan@mystarwall.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
-      }
-    }
-  ],
-  "versionMetadata": {
-    "name": null,
-    "description": null
-  }
+  "pinData": {}
 }

@@ -107,7 +107,6 @@ function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {
       { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },
       { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },
       ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),
-      { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },
     ],
     actions: [
       { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },

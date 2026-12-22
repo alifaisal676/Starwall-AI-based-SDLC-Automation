@@ -1,11 +1,7 @@
 {
-  "updatedAt": "2026-12-18T18:37:17.744Z",
-  "createdAt": "2026-12-18T16:24:18.591Z",
   "id": "swM4Backlog0001",
   "name": "SW-M4 Task list (backlog)",
-  "description": null,
-  "active": true,
-  "isArchived": false,
+  "active": false,
   "nodes": [
     {
       "parameters": {
@@ -103,7 +99,7 @@
     },
     {
       "parameters": {
-        "jsCode": "function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {\n  return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n    body: [\n      { type: 'TextBlock', text: title, weight: 'Bolder', size: 'Medium', wrap: true },\n      { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },\n      { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },\n      ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),\n      { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },\n    ],\n    actions: [\n      { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },\n      { type: 'Action.OpenUrl', title: 'Open in Jira', url: jiraUrl },\n    ],\n  } }] };\n}\n\nconst c = $('Backlog context').first().json.c;\nif (String(c.settings.teams_notify) !== 'true') return [];\nconst res = $('Gateway: generate backlog').first().json; const b = res.backlog;\nconst saved = $('Save backlog').first().json.r;\nconst by = {}; for (const t of b.tasks) by[t.domain] = (by[t.domain] || 0) + 1;\nconst pts = b.tasks.reduce((s, t) => s + t.points, 0);\nconst card = teamsCard(`M4 task list ready for review: ${c.key} (v${saved.version})`, c.title, [\n  ['Tasks', `${b.tasks.length} (${pts} points)`], ['By domain', Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')],\n  ['Automatic fixes', (res.warnings || []).length], ['Revision', c.reviewer_notes ? 'yes, with reviewer notes' : 'no'],\n], b.summary, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);\nreturn [{ json: { card } }];"
+        "jsCode": "function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {\n  return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n    body: [\n      { type: 'TextBlock', text: title, weight: 'Bolder', size: 'Medium', wrap: true },\n      { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },\n      { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },\n      ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),\n    ],\n    actions: [\n      { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },\n      { type: 'Action.OpenUrl', title: 'Open in Jira', url: jiraUrl },\n    ],\n  } }] };\n}\n\nconst c = $('Backlog context').first().json.c;\nif (String(c.settings.teams_notify) !== 'true') return [];\nconst res = $('Gateway: generate backlog').first().json; const b = res.backlog;\nconst saved = $('Save backlog').first().json.r;\nconst by = {}; for (const t of b.tasks) by[t.domain] = (by[t.domain] || 0) + 1;\nconst pts = b.tasks.reduce((s, t) => s + t.points, 0);\nconst card = teamsCard(`M4 task list ready for review: ${c.key} (v${saved.version})`, c.title, [\n  ['Tasks', `${b.tasks.length} (${pts} points)`], ['By domain', Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')],\n  ['Automatic fixes', (res.warnings || []).length], ['Revision', c.reviewer_notes ? 'yes, with reviewer notes' : 'no'],\n], b.summary, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);\nreturn [{ json: { card } }];"
       },
       "id": "97d3da0d-018a-5944-aa44-eb1213e1f5b8",
       "name": "Teams message",
@@ -442,38 +438,5 @@
     "saveManualExecutions": true,
     "errorWorkflow": "swErrors0000001"
   },
-  "staticData": null,
-  "meta": null,
-  "nodeGroups": [],
-  "pinData": {},
-  "versionId": "37eb64ed-6554-4e4f-a78f-33c2b4c3fed9",
-  "activeVersionId": "37eb64ed-6554-4e4f-a78f-33c2b4c3fed9",
-  "versionCounter": 2,
-  "triggerCount": 2,
-  "sourceWorkflowId": null,
-  "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-12-18T16:24:18.591Z",
-      "createdAt": "2026-12-18T16:24:18.591Z",
-      "role": "workflow:owner",
-      "workflowId": "swM4Backlog0001",
-      "projectId": "g8jkEO8Y2wUlKCA0",
-      "project": {
-        "updatedAt": "2026-12-18T16:03:04.076Z",
-        "createdAt": "2026-12-18T15:54:34.908Z",
-        "id": "g8jkEO8Y2wUlKCA0",
-        "name": "Ali Khan <ali.khan@mystarwall.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
-      }
-    }
-  ],
-  "versionMetadata": {
-    "name": null,
-    "description": null
-  }
+  "pinData": {}
 }

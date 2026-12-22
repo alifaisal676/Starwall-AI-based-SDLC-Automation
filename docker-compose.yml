@@ -2,6 +2,7 @@
 # Start:   docker compose up -d
 # Stop:    docker compose down            (data is kept in the named volumes)
 # Secrets come from .env (gitignored). Both ports are bound to 127.0.0.1 only: nothing is exposed to the network.
+# On the GCP VM, .env sets COMPOSE_FILE so docker-compose.vm.yml (the public doorman) is added automatically.
 
 name: starwall-sdlc
 
@@ -64,7 +65,8 @@ services:
       JIRA_PROJECT_KEY: ${JIRA_PROJECT_KEY}
       KROKI_URL: ${KROKI_URL:-https://kroki.io}
       TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL}         # secret-ish: used only by the HTTP node that notifies Teams
-      N8N_PUBLIC_URL: http://localhost:5678           # base for review links sent to Teams
+      N8N_PUBLIC_URL: ${N8N_PUBLIC_URL:-http://localhost:5678}   # base for review links sent to Teams (the VM's public address)
+      N8N_EDITOR_URL: http://localhost:5678             # links to executions in error alerts (on the VM: through the SSH tunnel)
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n:/backup                              # workflow exports land in ./n8n/workflows

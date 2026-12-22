@@ -1,9 +1,9 @@
-"""Create the 4 n8n credentials the workflows use, from the values in .env.
+"""Create the 5 n8n credentials the workflows use, from the values in .env.
 
 Run once after `docker compose up -d` and after creating the n8n owner account in the browser:
     python scripts/setup-credentials.py
 
-Safe to run again: it overwrites the same 4 credentials (fixed ids) with the current .env values.
+Safe to run again: it overwrites the same 5 credentials (fixed ids) with the current .env values.
 The secrets only pass through a temporary file inside the n8n container, which is deleted afterwards.
 """
 import json
@@ -27,7 +27,8 @@ def read_env() -> dict:
 
 def main() -> None:
     env = read_env()
-    need = ["POSTGRES_USER", "POSTGRES_PASSWORD", "GATEWAY_API_KEY", "JIRA_EMAIL", "JIRA_API_TOKEN", "FIGMA_TOKEN"]
+    need = ["POSTGRES_USER", "POSTGRES_PASSWORD", "GATEWAY_API_KEY", "JIRA_EMAIL", "JIRA_API_TOKEN", "FIGMA_TOKEN",
+            "JIRA_EVENT_SECRET"]
     missing = [k for k in need if not env.get(k)]
     if missing:
         sys.exit(f"Fill these in .env first: {', '.join(missing)}")
@@ -42,6 +43,9 @@ def main() -> None:
          "data": {"user": env["JIRA_EMAIL"], "password": env["JIRA_API_TOKEN"]}},
         {"id": "swFigmaToken001", "name": "Figma token", "type": "httpHeaderAuth",
          "data": {"name": "X-Figma-Token", "value": env["FIGMA_TOKEN"]}},
+        # checked by the Jira signal webhook (sw-jira-event); the Jira Automation rule sends the same header
+        {"id": "swJiraEventKey1", "name": "Jira event secret", "type": "httpHeaderAuth",
+         "data": {"name": "X-Webhook-Secret", "value": env["JIRA_EVENT_SECRET"]}},
     ]
 
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:

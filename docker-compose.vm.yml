@@ -1,0 +1,34 @@
+# GCP VM only: adds Caddy, a small web server that is the ONLY thing reachable from the internet.
+# It passes through just three n8n addresses and answers "not found" for everything else:
+#   /webhook/sw-review   the review page (protected by the unguessable token in each link)
+#   /webhook/sw-decide   the decision form on that page
+#   /webhook/sw-jira-event  the Jira signal (protected by the X-Webhook-Secret header)
+# The n8n editor and all internal webhooks stay closed (editor: SSH tunnel only).
+#
+# On the VM, put COMPOSE_FILE=docker-compose.yml:docker-compose.vm.yml in .env, then just: docker compose up -d
+# PUBLIC_HOST in .env:  "<ip-with-dashes>.sslip.io" (e.g. 34-123-45-67.sslip.io) gives free automatic HTTPS;
+#                       ":80" gives plain HTTP on the IP address.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - n8n
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  n8n:
+    environment:
+      N8N_PROXY_HOPS: 1          # n8n sits behind Caddy
+
+volumes:
+  caddy_data:
+  caddy_config:

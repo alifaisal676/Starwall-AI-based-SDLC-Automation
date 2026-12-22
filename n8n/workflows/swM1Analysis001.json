@@ -1,11 +1,7 @@
 {
-  "updatedAt": "2026-12-18T18:11:32.547Z",
-  "createdAt": "2026-12-18T16:19:55.457Z",
   "id": "swM1Analysis001",
   "name": "SW-M1 Requirement analysis (M1 + M2 code search)",
-  "description": null,
-  "active": true,
-  "isArchived": false,
+  "active": false,
   "nodes": [
     {
       "parameters": {
@@ -317,7 +313,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const s = $('Load settings').first().json.s;\nif (String(s.teams_notify) !== 'true') return [];\nconst p = $('Parse story').first().json;\nconst res = $('Gateway: analyze requirement').first().json;\nconst a = res.analysis; const saved = $('Save analysis').first().json.r;\nconst cf = $('Combine findings').first().json.code_findings;\nconst review = `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`;\nconst jira = `${$env.JIRA_BASE_URL}/browse/${p.key}`;\nconst ready = { ready: 'Ready', needs_clarification: 'Needs clarification', not_ready: 'Not ready' }[a.readiness] || a.readiness;\nconst card = { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n  $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n  body: [\n    { type: 'TextBlock', text: `M1 analysis ready for review: ${p.key}`, weight: 'Bolder', size: 'Medium', wrap: true },\n    { type: 'TextBlock', text: p.title, wrap: true, isSubtle: true },\n    { type: 'FactSet', facts: [\n      { title: 'Readiness', value: ready },\n      { title: 'Repos', value: cf.repos.map(r => r.repo + (r.status === 'ok' ? '' : ' (search failed)')).join(', ') || 'none' },\n      { title: 'Relevant files', value: String(cf.relevant_files.length) },\n      { title: 'Questions', value: String((a.questions || []).length) },\n      { title: 'Version', value: 'v' + saved.version },\n    ] },\n    { type: 'TextBlock', text: a.summary, wrap: true },\n    { type: 'TextBlock', text: 'The review page opens on the n8n machine (localhost).', wrap: true, isSubtle: true, size: 'Small' },\n  ],\n  actions: [\n    { type: 'Action.OpenUrl', title: 'Review and approve', url: review },\n    { type: 'Action.OpenUrl', title: 'Open in Jira', url: jira },\n  ],\n} }] };\nreturn [{ json: { card } }];"
+        "jsCode": "const s = $('Load settings').first().json.s;\nif (String(s.teams_notify) !== 'true') return [];\nconst p = $('Parse story').first().json;\nconst res = $('Gateway: analyze requirement').first().json;\nconst a = res.analysis; const saved = $('Save analysis').first().json.r;\nconst cf = $('Combine findings').first().json.code_findings;\nconst review = `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`;\nconst jira = `${$env.JIRA_BASE_URL}/browse/${p.key}`;\nconst ready = { ready: 'Ready', needs_clarification: 'Needs clarification', not_ready: 'Not ready' }[a.readiness] || a.readiness;\nconst card = { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n  $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n  body: [\n    { type: 'TextBlock', text: `M1 analysis ready for review: ${p.key}`, weight: 'Bolder', size: 'Medium', wrap: true },\n    { type: 'TextBlock', text: p.title, wrap: true, isSubtle: true },\n    { type: 'FactSet', facts: [\n      { title: 'Readiness', value: ready },\n      { title: 'Repos', value: cf.repos.map(r => r.repo + (r.status === 'ok' ? '' : ' (search failed)')).join(', ') || 'none' },\n      { title: 'Relevant files', value: String(cf.relevant_files.length) },\n      { title: 'Questions', value: String((a.questions || []).length) },\n      { title: 'Version', value: 'v' + saved.version },\n    ] },\n    { type: 'TextBlock', text: a.summary, wrap: true },\n  ],\n  actions: [\n    { type: 'Action.OpenUrl', title: 'Review and approve', url: review },\n    { type: 'Action.OpenUrl', title: 'Open in Jira', url: jira },\n  ],\n} }] };\nreturn [{ json: { card } }];"
       },
       "id": "a2370248-9a70-58c3-9497-8b43d513cb2a",
       "name": "Teams message",
@@ -460,6 +456,131 @@
       "position": [
         1000,
         400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sw-m1-revise",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "22a2f48e-0296-5422-b1fa-c6c4c007afa9",
+      "name": "Revise request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        700
+      ],
+      "webhookId": "f4bc76f2-b457-56d1-abac-ac4a25fbb1a7"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.analysis_revise_context($1::jsonb) as c",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.body)] }}"
+        }
+      },
+      "id": "9f7352e3-59d2-51ca-aad5-c9c4cbf28c90",
+      "name": "Revise context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        200,
+        700
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GATEWAY_URL }}/analyze-requirement",
+        "options": {
+          "timeout": 300000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.c.key, title: $json.c.title, description: ($json.c.snapshot.description || '') + '\\n\\n---\\nREVIEWER NOTES on analysis v' + $json.c.previous_version + ' (a reviewer sent it back; address every point):\\n' + $json.c.notes + '\\n\\nPrevious analysis summary: ' + (($json.c.previous_analysis || {}).summary || ''), acceptance_criteria: $json.c.snapshot.acceptance_criteria || '', code_findings: $json.c.code_findings, provider: $json.c.snapshot.provider || '' }) }}"
+      },
+      "id": "d0b11771-1851-5e58-858a-6b1ac6147686",
+      "name": "Gateway: analyze again",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        700
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "swGatewayKey001",
+          "name": "Gateway API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select sdlc.save_analysis($1::jsonb) as r",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ key: $('Revise context').first().json.c.key, response: $json, status: 'ok', code_findings: $('Revise context').first().json.c.code_findings, execution: $execution.id })] }}"
+        }
+      },
+      "id": "d60519dd-f99a-5706-bcd8-64b746855446",
+      "name": "Save new analysis",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        600,
+        700
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "swPgSdlc0000001",
+          "name": "Postgres sdlc (local)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function teamsCard(title, subtitle, facts, text, reviewUrl, jiraUrl) {\n  return { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: {\n    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',\n    body: [\n      { type: 'TextBlock', text: title, weight: 'Bolder', size: 'Medium', wrap: true },\n      { type: 'TextBlock', text: subtitle, wrap: true, isSubtle: true },\n      { type: 'FactSet', facts: facts.map(([t, v]) => ({ title: t, value: String(v) })) },\n      ...(text ? [{ type: 'TextBlock', text: String(text).slice(0, 1200), wrap: true }] : []),\n    ],\n    actions: [\n      { type: 'Action.OpenUrl', title: 'Review and approve', url: reviewUrl },\n      { type: 'Action.OpenUrl', title: 'Open in Jira', url: jiraUrl },\n    ],\n  } }] };\n}\n\nconst c = $('Revise context').first().json.c;\nif (String(c.settings.teams_notify) !== 'true') return [];\nconst a = $('Gateway: analyze again').first().json.analysis;\nconst saved = $('Save new analysis').first().json.r;\nconst card = teamsCard(`M1 analysis revised, ready for review: ${c.key} (v${saved.version})`, c.title, [\n  ['Readiness', a.readiness], ['Questions', (a.questions || []).length], ['Revision', `v${c.previous_version} → v${saved.version}, with reviewer notes`],\n], a.summary, `${$env.N8N_PUBLIC_URL}/webhook/sw-review?token=${saved.token}`, `${$env.JIRA_BASE_URL}/browse/${c.key}`);\nreturn [{ json: { card } }];"
+      },
+      "id": "098b8e0f-94d4-5f2e-bec3-b4dd12c450f6",
+      "name": "Teams message (revision)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TEAMS_WEBHOOK_URL }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}"
+      },
+      "id": "27ef4fab-2cc1-5eb0-8804-69979ff533d2",
+      "name": "Teams: ask for review again",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        700
       ],
       "onError": "continueRegularOutput"
     }
@@ -695,6 +816,61 @@
           }
         ]
       ]
+    },
+    "Revise request": {
+      "main": [
+        [
+          {
+            "node": "Revise context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revise context": {
+      "main": [
+        [
+          {
+            "node": "Gateway: analyze again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway: analyze again": {
+      "main": [
+        [
+          {
+            "node": "Save new analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save new analysis": {
+      "main": [
+        [
+          {
+            "node": "Teams message (revision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teams message (revision)": {
+      "main": [
+        [
+          {
+            "node": "Teams: ask for review again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -702,38 +878,5 @@
     "saveManualExecutions": true,
     "errorWorkflow": "swErrors0000001"
   },
-  "staticData": null,
-  "meta": null,
-  "nodeGroups": [],
-  "pinData": {},
-  "versionId": "b33008ab-0c17-43cd-9ec0-ca358183d305",
-  "activeVersionId": "b33008ab-0c17-43cd-9ec0-ca358183d305",
-  "versionCounter": 4,
-  "triggerCount": 2,
-  "sourceWorkflowId": null,
-  "tags": [],
-  "shared": [
-    {
-      "updatedAt": "2026-12-18T16:19:55.457Z",
-      "createdAt": "2026-12-18T16:19:55.457Z",
-      "role": "workflow:owner",
-      "workflowId": "swM1Analysis001",
-      "projectId": "g8jkEO8Y2wUlKCA0",
-      "project": {
-        "updatedAt": "2026-12-18T16:03:04.076Z",
-        "createdAt": "2026-12-18T15:54:34.908Z",
-        "id": "g8jkEO8Y2wUlKCA0",
-        "name": "Ali Khan <ali.khan@mystarwall.com>",
-        "type": "personal",
-        "icon": null,
-        "description": null,
-        "customTelemetryTags": [],
-        "creatorId": "b0132d94-8bbf-4c50-8d9a-857372fe54fd"
-      }
-    }
-  ],
-  "versionMetadata": {
-    "name": null,
-    "description": null
-  }
+  "pinData": {}
 }
