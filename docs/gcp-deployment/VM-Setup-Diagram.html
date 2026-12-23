@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI SDLC test VM on GCP – setup at a glance</title>
+<style>
+  @page { size: 1600px 900px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #c { position: relative; width: 1600px; height: 900px; overflow: hidden; background: #fbfcfe; }
+  .a { position: absolute; }
+  h1 { position: absolute; left: 36px; top: 20px; margin: 0; font-size: 30px; color: #0f172a; }
+  .sub { position: absolute; left: 38px; top: 62px; font-size: 16px; color: #475569; }
+
+  .box { position: absolute; border-radius: 14px; padding: 12px 16px; font-size: 15px; line-height: 1.4; background: #fff;
+         border: 2px solid #cbd5e1; box-shadow: 0 2px 6px rgba(15,23,42,.06); }
+  .box b { display: block; font-size: 18px; margin-bottom: 2px; color: #0f172a; }
+  .muted { color: #64748b; font-size: 14px; }
+  .person { background: #f8fafc; border-color: #94a3b8; }
+  .gcp { position: absolute; border: 2.5px solid #4285f4; background: #eef5ff; border-radius: 20px; }
+  .gt { position: absolute; font-weight: 700; font-size: 17px; color: #1a56c4; }
+  .vm { position: absolute; border: 3px solid #1a73e8; background: #fff; border-radius: 16px; }
+  .inner { position: absolute; border-radius: 10px; padding: 7px 12px; font-size: 14.5px; line-height: 1.3; border: 2px solid; }
+  .inner b { font-size: 16px; }
+  .caddy { background: #e9f7ee; border-color: #2f9e55; }
+  .n8n { background: #fdecf1; border-color: #e0426b; }
+  .pg { background: #eaf1fb; border-color: #336791; }
+  .iap { background: #f5f0ff; border-color: #7c3aed; }
+  .bucket { background: #fff; border-color: #4285f4; }
+  .out { background: #f8fafc; border-color: #cbd5e1; border-style: dashed; }
+
+  .n { display: inline-block; width: 26px; height: 26px; border-radius: 50%; background: #f97316; color: #fff; font-weight: 700;
+       font-size: 15px; text-align: center; line-height: 26px; margin-right: 6px; vertical-align: 1px; }
+  .nb { background: #2563eb; }
+
+  svg { position: absolute; left: 0; top: 0; }
+  svg text { font-family: "Segoe UI", Arial, sans-serif; font-size: 15px; font-weight: 700; paint-order: stroke;
+             stroke: #eef5ff; stroke-width: 6px; stroke-linejoin: round; }
+
+  .lane { position: absolute; left: 36px; width: 1528px; border-radius: 16px; padding: 12px 18px; border: 2px solid; }
+  .lane h2 { margin: 0 0 10px; font-size: 19px; }
+  .lane h2 span { font-weight: 400; font-size: 15px; color: #475569; }
+  .row { display: flex; gap: 10px; }
+  .chip { flex: 1; background: #fff; border-radius: 12px; padding: 9px 11px; font-size: 14.5px; line-height: 1.32; border: 2px solid; min-height: 84px; }
+  .chip b { display: block; font-size: 15.5px; margin-bottom: 2px; }
+  .hz { background: #fff7ed; border-color: #f97316; }
+  .hz .chip { border-color: #fdba74; }
+  .al { background: #eff6ff; border-color: #2563eb; }
+  .al .chip { border-color: #93c5fd; }
+</style>
+</head>
+<body>
+<div id="c">
+  <h1>AI SDLC test VM on Google Cloud: the setup at a glance</h1>
+  <div class="sub">One small VM. Only the review page and the Jira signal can reach it from the internet. Admin access only through a Google login tunnel.</div>
+
+  <!-- left: who connects -->
+  <div class="box person" style="left:36px;top:118px;width:300px;height:92px">
+    <b>📋 Jira</b>Sends a signal when a story gets the <code>ai-analyze</code> label.
+  </div>
+  <div class="box person" style="left:36px;top:236px;width:300px;height:92px">
+    <b>👩‍💻 Approvers</b>Open the review link from Teams and approve / revise / reject.
+  </div>
+  <div class="box person" style="left:36px;top:420px;width:300px;height:92px">
+    <b>🛠️ Ali (admin)</b>Logs in to the VM and opens the n8n editor.
+  </div>
+
+  <!-- GCP -->
+  <div class="gcp" style="left:400px;top:104px;width:1164px;height:440px"></div>
+  <div class="gt" style="left:422px;top:114px">☁️ Google Cloud · project starwall-450914 · us-central1-a</div>
+
+  <div class="box iap" style="left:430px;top:414px;width:250px;height:104px">
+    <b>🔐 IAP gateway</b>Google checks Ali's login and permission <span class="n" style="margin:0 0 0 4px">6</span>
+  </div>
+
+  <div class="vm" style="left:760px;top:150px;width:420px;height:370px"></div>
+  <div class="gt" style="left:780px;top:160px;color:#0f3d91"><span class="n">4</span>VM <code>sdlc-n8n</code></div>
+  <div class="a" style="left:782px;top:190px;font-size:14px;color:#475569">e2-medium · Debian 12 · Docker · fixed IP <span class="n" style="width:22px;height:22px;line-height:22px;font-size:13px">3</span></div>
+  <div class="inner caddy" style="left:784px;top:226px;width:372px;height:78px"><b>🚪 Caddy (the doorman)</b><br>HTTPS. Lets in only the review page + Jira signal.</div>
+  <div class="inner n8n" style="left:784px;top:318px;width:372px;height:78px"><b>⚙️ n8n</b><br>Runs the M1–M4 workflows. Editor stays private.</div>
+  <div class="inner pg" style="left:784px;top:410px;width:372px;height:78px"><b>🗄️ PostgreSQL</b><br>Stories, AI versions, approvals.</div>
+
+  <div class="box bucket" style="left:1250px;top:380px;width:290px;height:120px">
+    <b>🪣 Backup bucket <span class="n" style="margin-left:4px">2</span></b><code>starwall-sdlc-backups</code><br><span class="muted">The VM's service account may only write here.</span>
+  </div>
+  <div class="box out" style="left:1250px;top:160px;width:290px;height:140px">
+    <b>↗ The VM calls out to</b>AI Gateway (Cloud Run), AWS Lambdas, Jira, Figma.<br><span class="muted">Already running. Nothing changes.</span>
+  </div>
+
+  <svg width="1600" height="1000" viewBox="0 0 1600 1000">
+    <defs>
+      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f9e55"/></marker>
+      <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+      <marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+    </defs>
+    <g fill="none" stroke-width="3.5">
+      <path d="M336 164 C 600 164, 620 252, 778 252" stroke="#2f9e55" marker-end="url(#g)"/>
+      <path d="M336 282 C 560 282, 600 275, 778 275" stroke="#2f9e55" marker-end="url(#g)"/>
+      <path d="M336 466 L 424 466" stroke="#7c3aed" stroke-dasharray="8 6" marker-end="url(#p)"/>
+      <path d="M680 466 L 754 466" stroke="#7c3aed" stroke-dasharray="8 6" marker-end="url(#p)"/>
+      <path d="M1180 440 L 1244 440" stroke="#64748b" marker-end="url(#k)"/>
+      <path d="M1180 260 L 1244 240" stroke="#64748b" stroke-dasharray="5 5" marker-end="url(#k)"/>
+    </g>
+    <g>
+      <text x="694" y="500" fill="#7c3aed">port 22</text>
+      <text x="1186" y="470" fill="#475569">nightly</text>
+    </g>
+  </svg>
+  <div class="a" style="left:430px;top:306px;width:330px;font-size:15px;color:#2f9e55;font-weight:700">🔥 port 443 open (HTTPS) · firewall <span class="n" style="width:22px;height:22px;line-height:22px;font-size:13px">5</span></div>
+  <div class="a" style="left:430px;top:380px;width:330px;font-size:15px;color:#7c3aed;font-weight:700">🔥 SSH only through IAP · firewall <span class="n" style="width:22px;height:22px;line-height:22px;font-size:13px">5</span></div>
+
+  <!-- lanes -->
+  <div class="lane hz" style="top:566px;height:154px">
+    <h2>🟠 Hamza: create it, once (~15 min) <span>· commands in HAMZA-GCP-SETUP.md</span></h2>
+    <div class="row">
+      <div class="chip"><b><span class="n">1</span>APIs</b>Turn on Compute, Storage, IAP.</div>
+      <div class="chip"><b><span class="n">2</span>Backups</b>Service account for the VM + backup bucket.</div>
+      <div class="chip"><b><span class="n">3</span>Fixed IP</b>So links in Teams and Jira keep working.</div>
+      <div class="chip"><b><span class="n">4</span>VM</b>e2-medium, Debian 12, 30 GB.</div>
+      <div class="chip"><b><span class="n">5</span>Firewall</b>443/80 open; SSH only via IAP.</div>
+      <div class="chip"><b><span class="n">6</span>Access for Ali</b>5 small roles. No Owner/Editor.</div>
+      <div class="chip"><b><span class="n">7</span>Test</b>Ali logs in once together with Hamza.</div>
+    </div>
+  </div>
+
+  <div class="lane al" style="top:732px;height:154px">
+    <h2>🔵 Ali: set it up inside the VM (~1–2 h) <span>· steps in VM-DEPLOYMENT.md</span></h2>
+    <div class="row">
+      <div class="chip"><b><span class="n nb">1</span>Log in</b>Through IAP. Install Docker (free).</div>
+      <div class="chip"><b><span class="n nb">2</span>Get the code</b>Download our repo to the VM.</div>
+      <div class="chip"><b><span class="n nb">3</span>Settings</b>Copy the prepared settings file.</div>
+      <div class="chip"><b><span class="n nb">4</span>Start</b>One command starts all 3 parts.</div>
+      <div class="chip"><b><span class="n nb">5</span>Load workflows</b>Open the editor through the tunnel.</div>
+      <div class="chip"><b><span class="n nb">6</span>Jira rule</b>Jira admin adds the signal rule.</div>
+      <div class="chip"><b><span class="n nb">7</span>Test + backups</b>Try one story; turn on nightly backups.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
