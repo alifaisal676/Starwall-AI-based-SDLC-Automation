@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starwall AI SDLC (M1–M4) on GCP – architecture</title>
+<style>
+  @page { size: 1680px 1080px; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #canvas { position: relative; width: 1680px; height: 1080px; overflow: hidden; background: #fbfcfe; }
+  .abs { position: absolute; }
+  h1 { position: absolute; left: 24px; top: 14px; margin: 0; font-size: 28px; font-weight: 700; color: #0f172a; }
+  .sub { position: absolute; left: 26px; top: 54px; font-size: 14.5px; color: #475569; }
+
+  .box { position: absolute; border-radius: 12px; padding: 10px 13px; font-size: 13px; line-height: 1.38;
+         background: #fff; border: 2px solid #cbd5e1; box-shadow: 0 2px 6px rgba(15,23,42,.07); }
+  .box b.t { display: block; font-size: 15px; margin-bottom: 3px; color: #0f172a; }
+  .box .muted { color: #64748b; font-size: 12px; }
+  .ico { font-size: 17px; margin-right: 5px; }
+
+  .person { background: #f8fafc; border-color: #94a3b8; }
+  .saas   { background: #f1f5ff; border-color: #6b8afd; }
+  .frame  { position: absolute; border-radius: 18px; }
+  .gcp    { background: #eef5ff; border: 2.5px solid #4285f4; }
+  .vm     { background: #ffffff; border: 2.5px dashed #1a73e8; border-radius: 14px; }
+  .frame-title { position: absolute; font-weight: 700; font-size: 15px; color: #1a56c4; }
+
+  .caddy  { background: #e9f7ee; border-color: #2f9e55; }
+  .n8n    { background: #fdecf1; border-color: #e0426b; }
+  .pg     { background: #eaf1fb; border-color: #336791; }
+  .bk     { background: #f3f4f6; border-color: #6b7280; }
+  .gw     { background: #fff6e6; border-color: #f29900; }
+  .gcpsvc { background: #ffffff; border-color: #4285f4; }
+  .aws    { background: #fff4e5; border-color: #ff9900; }
+  .ai     { background: #f4efff; border-color: #8b5cf6; }
+
+  .new { display: inline-block; background: #f97316; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .4px;
+         padding: 1px 7px; border-radius: 9px; margin-left: 6px; vertical-align: 2px; }
+  .old { display: inline-block; background: #94a3b8; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .4px;
+         padding: 1px 7px; border-radius: 9px; margin-left: 6px; vertical-align: 2px; }
+  code { font-family: Consolas, monospace; font-size: 12px; background: rgba(15,23,42,.06); padding: 0 4px; border-radius: 4px; }
+
+  .legend { position: absolute; right: 24px; top: 16px; display: flex; gap: 18px; font-size: 13px; color: #334155;
+            background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; align-items: center; }
+  .lg { display: flex; align-items: center; gap: 7px; }
+  .sw { width: 34px; height: 0; border-top: 3px solid; }
+
+  svg#arrows { position: absolute; left: 0; top: 0; pointer-events: none; }
+  svg text { font-family: "Segoe UI", Arial, sans-serif; font-size: 12.5px; font-weight: 600;
+             paint-order: stroke; stroke: #fbfcfe; stroke-width: 5px; stroke-linejoin: round; }
+
+  .pipe { position: absolute; left: 24px; top: 880px; width: 1632px; height: 180px; background: #ffffff;
+          border: 2px solid #e2e8f0; border-radius: 16px; padding: 12px 18px; }
+  .pipe h2 { margin: 0 0 10px; font-size: 16px; color: #0f172a; }
+  .steps { display: flex; align-items: center; gap: 8px; }
+  .step { flex: 1; border-radius: 11px; padding: 8px 10px; font-size: 12.5px; line-height: 1.33; border: 2px solid; min-height: 74px; }
+  .step b { display: block; font-size: 13.5px; }
+  .s-jira { background: #f1f5ff; border-color: #6b8afd; }
+  .s-m { background: #fdecf1; border-color: #e0426b; }
+  .s-done { background: #e9f7ee; border-color: #2f9e55; }
+  .gate { flex: 0 0 auto; width: 62px; text-align: center; font-size: 11px; font-weight: 700; color: #b45309; line-height: 1.2; }
+  .gate .g { display: block; width: 38px; height: 38px; margin: 0 auto 3px; border-radius: 50%; background: #fff7ed;
+             border: 2px solid #f59e0b; font-size: 19px; line-height: 34px; }
+  .chev { flex: 0 0 auto; color: #94a3b8; font-size: 20px; font-weight: 700; }
+  .pipe .foot { margin-top: 9px; font-size: 12.5px; color: #475569; }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <h1>Starwall AI SDLC (M1–M4): what we are deploying on GCP</h1>
+  <div class="sub">One small VM runs our workflows. Only 3 web links are open to the internet; everything else stays private.
+    The AI gateway and the AWS Lambdas already exist and are not changed.</div>
+
+  <div class="legend">
+    <span class="lg"><span class="sw" style="border-color:#2f9e55"></span>coming in (only via Caddy)</span>
+    <span class="lg"><span class="sw" style="border-color:#2563eb"></span>n8n calling out</span>
+    <span class="lg"><span class="sw" style="border-color:#7c3aed;border-top-style:dashed"></span>admin access</span>
+    <span class="lg"><span class="new" style="margin:0">NEW</span>Hamza creates</span>
+    <span class="lg"><span class="old" style="margin:0">EXISTS</span>already running</span>
+  </div>
+
+  <!-- ===== left: people & SaaS ===== -->
+  <div class="box person" style="left:24px;top:116px;width:276px;height:96px">
+    <b class="t"><span class="ico">🧑‍💼</span>Product / HR</b>
+    Writes the user story in Jira and adds the label <code>ai-analyze</code>. That is the only "start button".
+  </div>
+  <div class="box saas" style="left:24px;top:256px;width:276px;height:112px">
+    <b class="t"><span class="ico">📋</span>Jira Cloud <span class="old">EXISTS</span></b>
+    An Automation rule signals the VM when a story gets the label.
+    <span class="muted">Plus a 30-min catch-up check.</span>
+  </div>
+  <div class="box person" style="left:24px;top:420px;width:276px;height:110px">
+    <b class="t"><span class="ico">👩‍💻</span>Approvers</b>
+    Developer, architect, tech lead. Open the review page and choose <b>approve</b>, <b>revise</b> (AI redoes it with their notes) or <b>reject</b>.
+  </div>
+  <div class="box saas" style="left:24px;top:572px;width:276px;height:96px">
+    <b class="t"><span class="ico">💬</span>Microsoft Teams</b>
+    Gets a short summary + the review link for every approval step.
+  </div>
+  <div class="box person" style="left:24px;top:722px;width:276px;height:110px">
+    <b class="t"><span class="ico">🛠️</span>Ali (admin)</b>
+    Edits workflows in the n8n editor. The editor is <b>never public</b>: Ali reaches it through a Google-login tunnel.
+  </div>
+
+  <!-- ===== GCP project ===== -->
+  <div class="frame gcp" style="left:340px;top:104px;width:872px;height:752px"></div>
+  <div class="frame-title" style="left:360px;top:114px">☁️ Google Cloud · project <code>starwall-450914</code></div>
+  <div class="abs" style="left:760px;top:115px;font-size:12.5px;color:#1e3a8a;background:#fff;border:1.5px solid #93c5fd;border-radius:8px;padding:2px 9px">
+    🔥 Firewall <span class="new">NEW</span>: ports 80/443 open (HTTPS) · port 22 (SSH) only from Google IAP
+  </div>
+
+  <div class="frame vm" style="left:362px;top:150px;width:572px;height:548px"></div>
+  <div class="frame-title" style="left:380px;top:158px;color:#0f3d91">🖥️ VM <code>sdlc-n8n</code> <span class="new">NEW</span>
+    <span style="font-weight:400;font-size:12.5px;color:#334155"> e2-medium · Debian 12 · us-central1-a · static IP · Docker Engine (free)</span></div>
+
+  <div class="box caddy" style="left:392px;top:194px;width:512px;height:120px">
+    <b class="t"><span class="ico">🚪</span>Caddy, the doorman</b>
+    Automatic HTTPS (free certificate via <code>&lt;ip&gt;.sslip.io</code>). Lets through only 3 links:<br>
+    <code>/webhook/sw-review</code> <code>/webhook/sw-decide</code> <code>/webhook/sw-jira-event</code><br>
+    <span class="muted">Everything else gets "404 Not found", so the editor and internal links are invisible from outside.</span>
+  </div>
+  <div class="box n8n" style="left:392px;top:350px;width:512px;height:168px">
+    <b class="t"><span class="ico">⚙️</span>n8n: the workflows (the "brain")</b>
+    <div style="display:grid;grid-template-columns:1fr 1fr;column-gap:14px">
+      <div>• M1 Requirement analysis<br>• M3 System design<br>• M4 Jira task backlog<br>• Review page + decisions</div>
+      <div>• Jira writer (dry-run switch)<br>• Jira event (auto start)<br>• Error alerts to Teams</div>
+    </div>
+    <span class="muted">Editor only on localhost:5678 inside the VM. Secrets stored encrypted in n8n.</span>
+  </div>
+  <div class="box pg" style="left:392px;top:562px;width:318px;height:112px">
+    <b class="t"><span class="ico">🗄️</span>PostgreSQL 17</b>
+    <code>sdlc</code>: stories, every AI version, every approval (who/when), Jira write log.<br>
+    <code>n8n</code>: workflows &amp; credentials.
+  </div>
+  <div class="box bk" style="left:728px;top:562px;width:176px;height:112px">
+    <b class="t"><span class="ico">💾</span>Backup</b>
+    Nightly script dumps both databases.
+  </div>
+
+  <div class="box gcpsvc" style="left:362px;top:740px;width:260px;height:92px">
+    <b class="t"><span class="ico">🔐</span>IAP tunnel <span class="new">NEW</span></b>
+    Google login + permission needed to SSH in. No open SSH port.
+  </div>
+  <div class="box gcpsvc" style="left:656px;top:740px;width:278px;height:92px">
+    <b class="t"><span class="ico">🪣</span>Cloud Storage <span class="new">NEW</span></b>
+    Bucket <code>starwall-sdlc-backups</code>: off-VM copy of the nightly backups.
+  </div>
+
+  <div class="box gw" style="left:966px;top:194px;width:222px;height:172px">
+    <b class="t"><span class="ico">🤖</span>AI Gateway <span class="old">EXISTS</span></b>
+    Cloud Run. One door to the AI models:<br>
+    <code>/choose-repos</code><br><code>/analyze-requirement</code><br><code>/generate-design</code><br><code>/generate-backlog</code>
+  </div>
+  <div class="box gcpsvc" style="left:966px;top:562px;width:222px;height:112px">
+    <b class="t"><span class="ico">🪪</span>Service account <span class="new">NEW</span></b>
+    <code>sdlc-n8n-vm</code>: the VM's identity. Only allowed to write backups to the bucket.
+  </div>
+
+  <!-- ===== right: outside services ===== -->
+  <div class="abs" style="left:1252px;top:104px;font-size:14px;font-weight:700;color:#334155">Outside services (n8n calls out, nothing calls in)</div>
+  <div class="box ai" style="left:1252px;top:136px;width:404px;height:84px">
+    <b class="t"><span class="ico">🧠</span>AI models <span class="old">EXISTS</span></b>
+    DeepSeek (via Cloudflare Worker), or Gemini on Vertex AI. Chosen inside the gateway.
+  </div>
+  <div class="box aws" style="left:1252px;top:262px;width:404px;height:158px">
+    <b class="t"><span class="ico">🟧</span>AWS Lambdas <span class="old">EXISTS</span></b>
+    <b>Code finder</b>: reads the product code in CodeCommit (read-only) and tells the AI which files matter.<br>
+    <b>Specs writer</b>: saves the approved design to the <code>sw-specs</code> repo (the only thing that writes).
+  </div>
+  <div class="box saas" style="left:1252px;top:462px;width:404px;height:150px">
+    <b class="t"><span class="ico">🔌</span>Other APIs</b>
+    <b>Jira API</b>: read the story; write comments &amp; tasks (switched to <i>dry-run</i> until the team says go).<br>
+    <b>Figma API</b>: turns the sprint screens into text for the AI.<br>
+    <b>Kroki</b>: draws the design diagrams as images.
+  </div>
+  <div class="box" style="left:1252px;top:650px;width:404px;height:182px;background:#fffbeb;border-color:#f59e0b">
+    <b class="t"><span class="ico">🛡️</span>Safety rules built in</b>
+    • Nothing reaches Jira or <code>sw-specs</code> without a recorded human approval.<br>
+    • Product code repos are read-only.<br>
+    • Test mode by default: no real Jira comments or tickets.<br>
+    • A story is never processed twice; at most 3 auto-starts at a time.<br>
+    • Errors are sent to Teams.
+  </div>
+
+  <!-- ===== arrows ===== -->
+  <svg id="arrows" width="1680" height="1080" viewBox="0 0 1680 1080">
+    <defs>
+      <marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f9e55"/></marker>
+      <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+      <marker id="mp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+      <marker id="mk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+    </defs>
+    <g fill="none" stroke-width="3">
+      <!-- people -> jira -->
+      <path d="M162 212 L162 252" stroke="#64748b" marker-end="url(#mk)"/>
+      <!-- jira -> caddy (signal) -->
+      <path d="M300 300 C 340 300, 350 262, 388 262" stroke="#2f9e55" marker-end="url(#mg)"/>
+      <!-- approvers -> caddy -->
+      <path d="M300 452 C 352 452, 340 290, 388 290" stroke="#2f9e55" marker-end="url(#mg)"/>
+      <!-- teams -> approvers -->
+      <path d="M162 572 L162 534" stroke="#64748b" marker-end="url(#mk)"/>
+      <!-- n8n -> teams -->
+      <path d="M392 500 C 336 500, 350 620, 304 620" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- caddy -> n8n -->
+      <path d="M648 314 L648 346" stroke="#2f9e55" marker-end="url(#mg)"/>
+      <!-- n8n <-> postgres -->
+      <path d="M550 520 L550 558" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- pg -> backup -->
+      <path d="M710 618 L724 618" stroke="#64748b" marker-end="url(#mk)"/>
+      <!-- backup -> bucket -->
+      <path d="M816 674 L816 736" stroke="#64748b" marker-end="url(#mk)"/>
+      <!-- n8n -> gateway -->
+      <path d="M904 380 C 935 380, 935 300, 962 300" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- gateway -> AI -->
+      <path d="M1188 230 C 1220 230, 1220 178, 1248 178" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- n8n -> AWS -->
+      <path d="M904 440 C 1080 440, 1100 340, 1248 340" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- n8n -> other APIs -->
+      <path d="M904 500 C 1080 500, 1100 536, 1248 536" stroke="#2563eb" marker-end="url(#mb)"/>
+      <!-- admin -> IAP -->
+      <path d="M300 786 L358 786" stroke="#7c3aed" stroke-dasharray="7 5" marker-end="url(#mp)"/>
+      <!-- IAP -> VM -->
+      <path d="M492 740 L492 702" stroke="#7c3aed" stroke-dasharray="7 5" marker-end="url(#mp)"/>
+      <!-- service account -> bucket -->
+      <path d="M1077 674 C 1077 786, 990 786, 938 786" stroke="#64748b" stroke-dasharray="4 4" marker-end="url(#mk)"/>
+    </g>
+    <g>
+      <text x="172" y="238" fill="#475569">adds label</text>
+      <text x="306" y="283" fill="#2f9e55">① signal</text>
+      <text x="306" y="440" fill="#2f9e55">③ decide</text>
+      <text x="172" y="558" fill="#475569">link</text>
+      <text x="306" y="645" fill="#2563eb">② ask</text>
+      <text x="660" y="336" fill="#2f9e55">only 3 links</text>
+      <text x="562" y="545" fill="#2563eb">saves every step</text>
+      <text x="826" y="710" fill="#475569">nightly copy</text>
+      <text x="938" y="404" fill="#2563eb">AI calls</text>
+      <text x="1048" y="430" fill="#2563eb">read code / save design</text>
+      <text x="1050" y="510" fill="#2563eb">Jira · Figma · Kroki</text>
+      <text x="1000" y="806" fill="#475569">may write</text>
+      <text x="502" y="726" fill="#7c3aed">SSH / editor</text>
+    </g>
+  </svg>
+
+  <!-- ===== pipeline ===== -->
+  <div class="pipe">
+    <h2>What happens to one story, start to finish</h2>
+    <div class="steps">
+      <div class="step s-jira"><b>① Story labelled</b>Product adds <code>ai-analyze</code>; Jira signals the VM.</div>
+      <div class="chev">›</div>
+      <div class="step s-m"><b>② Find the code (M2)</b>AI picks the repos; code finder reads the relevant files.</div>
+      <div class="chev">›</div>
+      <div class="step s-m"><b>③ Analysis (M1)</b>Summary, gaps, risks, questions for the story.</div>
+      <div class="gate"><span class="g">👤</span>approve</div>
+      <div class="step s-m"><b>④ Design (M3)</b>Plan, file changes, API, diagrams, Figma screens.</div>
+      <div class="gate"><span class="g">👤</span>approve</div>
+      <div class="step s-m"><b>⑤ Tasks (M4)</b>Jira tasks per area (BE, Web, Mobile, QA…) with points.</div>
+      <div class="gate"><span class="g">👤</span>approve</div>
+      <div class="step s-done"><b>✅ Result</b>Design saved in <code>sw-specs</code>; tasks created in Jira, linked to the story.</div>
+    </div>
+    <div class="foot">👤 = Teams message → review page → approve / revise / reject. Every decision is stored in Postgres. During testing, Jira writes are only simulated (dry-run).</div>
+  </div>
+</div>
+</body>
+</html>
