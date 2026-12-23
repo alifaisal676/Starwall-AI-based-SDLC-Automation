@@ -1,0 +1,22 @@
+[
+  {
+    "id": "T1",
+    "title": "BE: Tasks: Add an optional due date and an overdue filter",
+    "brief": "Add an optional `dueDate` to tasks.\n- `createTask({ title, assignee, dueDate })`: `dueDate` is optional; when given it must be a valid calendar date string in `YYYY-MM-DD` format, otherwise throw `ValidationError`. Store it on the task (`null` when not given).\n- `listTasks({ overdue: true })` returns only tasks that have a `dueDate` before today (UTC date) and are not `done`. It must combine with the existing `status` and `assignee` filters.\n- Put the date check in `src/validation.js` as a reusable helper.\nDone when: the behaviour above works and has tests, and `npm test` passes."
+  },
+  {
+    "id": "T2",
+    "title": "BE: Tasks: completeTask must reject unknown ids",
+    "brief": "Bug: `completeTask(id)` silently returns `undefined` when the id does not exist. It must throw `NotFoundError` instead, exactly like `getTask`. Completing a task that is already `done` should keep it `done` and return it (no error).\nDone when: the bug is fixed, there is a test for the unknown id and for completing twice, and `npm test` passes."
+  },
+  {
+    "id": "T3",
+    "title": "BE: Tasks: Add priority and sort the list by priority",
+    "brief": "Add a `priority` to tasks: one of `'low'`, `'medium'`, `'high'`; default `'medium'`. Any other value throws `ValidationError`.\n- `createTask({ title, assignee, priority })` stores it.\n- Add `setPriority(id, priority)`: validates, updates and returns the task; unknown id throws `NotFoundError`. Export it.\n- `listTasks({ sort: 'priority' })` returns tasks ordered high, medium, low; tasks with the same priority keep their creation order. Without `sort`, the order stays as today.\nDone when: the behaviour above works and has tests, and `npm test` passes."
+  },
+  {
+    "id": "T4",
+    "title": "BE: Tasks: Paginated task list",
+    "brief": "Add `listTasksPage({ page = 1, pageSize = 20, ...filters })` next to `listTasks` (do not change `listTasks`).\n- It applies the same filters as `listTasks`, then returns `{ items, total, page, pageSize, totalPages }` where `total` is the number of matching tasks and `totalPages` is at least 1.\n- `page` and `pageSize` must be whole numbers; `page >= 1`; `1 <= pageSize <= 100`; otherwise throw `ValidationError`.\n- A page after the last one returns an empty `items` array (no error).\nExport it. Done when: the behaviour above works and has tests, and `npm test` passes."
+  }
+]

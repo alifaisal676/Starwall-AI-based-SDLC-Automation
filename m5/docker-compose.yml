@@ -1,0 +1,33 @@
+# M5 Track A: OpenCode + DeepSeek (through our Cloudflare Worker) on a practice repo. Local test only.
+# Started by eval/run_eval.py, which passes WORKER_URL / WORKER_KEY from the main .env.
+name: starwall-m5
+
+services:
+  adapter:
+    image: python:3.12-slim
+    command: ["python", "-u", "/app/adapter.py"]
+    environment:
+      WORKER_URL: ${WORKER_URL:?WORKER_URL missing}
+      WORKER_KEY: ${WORKER_KEY:?WORKER_KEY missing}
+      LOG_FILE: /logs/adapter-calls.jsonl
+    volumes:
+      - ./deepseek-adapter:/app:ro
+      - ./eval/logs:/logs
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks: [default, agentnet]
+
+  opencode:
+    build: ./opencode
+    depends_on: [adapter]
+    environment:
+      OPENCODE_CONFIG: /config/opencode.json
+      ADAPTER_KEY: local-adapter   # the adapter ignores it; OpenCode just wants a value
+    volumes:
+      - ./opencode/opencode.json:/config/opencode.json:ro
+    networks: [agentnet]       # internal only: the agent can reach the adapter, nothing else
+    profiles: ["agent"]
+
+networks:
+  agentnet:
+    internal: true

@@ -1,0 +1,88 @@
+{
+  "providers": {
+    "starwall": {
+      "name": "Starwall DeepSeek (Cloudflare Worker via local adapter)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": [
+        "ADAPTER_KEY"
+      ],
+      "settings": {
+        "baseURL": "http://adapter:8090/v1"
+      },
+      "models": {
+        "deepseek-v4.1-flash": {
+          "name": "DeepSeek v4.1 flash",
+          "tool_call": true,
+          "limit": {
+            "context": 128000,
+            "output": 8000
+          }
+        }
+      }
+    }
+  },
+  "model": "starwall/deepseek-v4.1-flash",
+  "autoupdate": false,
+  "share": "disabled",
+  "enabled_providers": [
+    "starwall"
+  ],
+  "small_model": "starwall/deepseek-v4.1-flash",
+  "permissions": [
+    {
+      "action": "webfetch",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "websearch",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "browser",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "external_directory",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "question",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git remote*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "curl *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "wget *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "npm install*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "npm i *",
+      "effect": "deny"
+    }
+  ]
+}

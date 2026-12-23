@@ -1,0 +1,9 @@
+{
+  "name": "practice-task-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tiny practice repo for testing AI coding agents (Starwall M5). No dependencies.",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  }
+}
