@@ -10,7 +10,6 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,15 +47,15 @@ def main() -> None:
          "data": {"name": "X-Webhook-Secret", "value": env["JIRA_EVENT_SECRET"]}},
     ]
 
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-        json.dump(creds, f)
-        local = f.name
     container = subprocess.run(["docker", "compose", "ps", "-q", "n8n"], cwd=ROOT, capture_output=True,
                                text=True, check=True).stdout.strip()
     if not container:
         sys.exit("n8n is not running: start it with `docker compose up -d`")
     try:
-        subprocess.run(["docker", "cp", local, f"{container}:/tmp/sw-creds.json"], check=True)
+        # Write the file as n8n's own user via stdin. (docker cp keeps the host user's uid on Linux, and n8n
+        # then cannot read the file.) Nothing is written to the host disk.
+        subprocess.run(["docker", "compose", "exec", "-T", "n8n", "sh", "-c", "umask 077; cat > /tmp/sw-creds.json"],
+                       cwd=ROOT, input=json.dumps(creds), text=True, check=True)
         out = subprocess.run(["docker", "compose", "exec", "-T", "n8n", "n8n", "import:credentials",
                               "--input=/tmp/sw-creds.json"], cwd=ROOT, capture_output=True, text=True)
         print((out.stdout + out.stderr).strip().splitlines()[-1] if (out.stdout + out.stderr).strip() else "")
@@ -65,7 +64,6 @@ def main() -> None:
     finally:
         subprocess.run(["docker", "compose", "exec", "-T", "-u", "root", "n8n", "rm", "-f", "/tmp/sw-creds.json"],
                        cwd=ROOT, capture_output=True)
-        Path(local).unlink(missing_ok=True)
     print("Created/updated: " + ", ".join(c["name"] for c in creds))
 
 

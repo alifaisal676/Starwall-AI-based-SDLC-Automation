@@ -17,3 +17,9 @@ Thumbs.db
 .DS_Store
 .vscode/
 __pycache__/
+
+# SSH keys (never commit)
+ali_khan
+*.pem
+*.ppk
+id_*
