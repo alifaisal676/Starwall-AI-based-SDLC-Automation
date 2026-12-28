@@ -68,6 +68,9 @@ const page = (title, body) => `<!doctype html><html><head><meta charset="utf-8">
  button{padding:9px 18px;border:0;border-radius:6px;font-weight:600;cursor:pointer;font-size:14px}
  .approve{background:#16a34a;color:#fff} .revise{background:#d97706;color:#fff} .reject{background:#dc2626;color:#fff}
  .warn{background:#fff7ed;border-color:#fdba74}
+ .q{background:#fff;border:1px solid #dde1e7;border-left:4px solid #d97706;border-radius:8px;padding:12px 16px;margin:10px 0}
+ .q.done{border-left-color:#16a34a} .q p{margin:0 0 6px;font-weight:600} .q textarea{min-height:56px}
+ .tick{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:14px;color:#475467} .tick input{width:auto;margin:0}
 </style></head><body><main>${body}</main></body></html>`;
 """
 

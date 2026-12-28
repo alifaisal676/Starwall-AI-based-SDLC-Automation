@@ -175,6 +175,7 @@ Each step calls one `sdlc.*` function (jsonb in, jsonb out; `db/schema/002`, `00
 
 Deployment (2026-12-22): `docs/VM-DEPLOYMENT.md` (GCP VM, Caddy doorman `docker-compose.vm.yml` + `deploy/Caddyfile` opens only
 sw-review, sw-decide, sw-jira-event; editor via IAP SSH tunnel; `N8N_PUBLIC_URL` for review links; `deploy/backup.sh`).
+M1 gate (2026-12-28, `db/schema/005_answers.sql`): approving an analysis needs an answer to every question, or the tick "the AI may decide" (checked in `sdlc.record_decision`). Answers are stored on `analyses.answers` + the approval row and reach M3 as `decisions_from_team` (binding) / `questions_left_to_ai` inside the analysis (no gateway change). `test_run.py --answers file.json` (keyword → answer).
 Gate test (dry_run): `python tools/gate_test.py <unprocessed story>` (signal, revise/approve at M1/M3/M4, retry, reject).
 
 Figma: the screens are NOT linked in Jira. They live in the MyStarWall file (`y6PAJQbdx0pwDtiI1RGvGU`, setting `figma_file_key`),

@@ -54,7 +54,8 @@ GATEWAY_API_KEY = os.environ.get("GATEWAY_API_KEY", "")
 MAX_DIFF_CHARS = int(os.environ.get("MAX_DIFF_CHARS", "200000"))
 MAX_REQUIREMENT_CHARS = int(os.environ.get("MAX_REQUIREMENT_CHARS", "50000"))
 REQUIREMENT_MAX_TOKENS = int(os.environ.get("REQUIREMENT_MAX_TOKENS", "8000"))
-MAX_DESIGN_INPUT_CHARS = int(os.environ.get("MAX_DESIGN_INPUT_CHARS", "100000"))
+# Ticket + code findings (+ design, Figma, revision). Findings grow by ~8-10k chars per repo; 160k chars ~ 40k tokens.
+MAX_DESIGN_INPUT_CHARS = int(os.environ.get("MAX_DESIGN_INPUT_CHARS", "160000"))
 DESIGN_MAX_TOKENS = int(os.environ.get("DESIGN_MAX_TOKENS", "20000"))
 BACKLOG_MAX_TOKENS = int(os.environ.get("BACKLOG_MAX_TOKENS", "16000"))
 MAX_FIGMA_CHARS = int(os.environ.get("MAX_FIGMA_CHARS", "20000"))  # the story's Figma screens as text (from n8n)
@@ -774,13 +775,15 @@ def analyze_requirement(req: RequirementRequest, x_api_key: str | None = Header(
         f"<description>\n{req.description}\n</description>\n"
         f"<acceptance_criteria>\n{req.acceptance_criteria}\n</acceptance_criteria>"
     )
+    if len(prompt) > MAX_REQUIREMENT_CHARS:
+        raise HTTPException(status_code=413, detail="ticket is too large to analyze")
     findings = as_dict(req.code_findings)
     if findings:
         # Only what the analysis needs; the model never sees token counts etc.
         keep = {k: findings[k] for k in ("repo", "summary", "relevant_files", "unknowns") if k in findings}
         prompt += "\n" + tagged_json("code_findings", keep)
-    if len(prompt) > MAX_REQUIREMENT_CHARS:
-        raise HTTPException(status_code=413, detail="ticket is too large to analyze")
+    if len(prompt) > MAX_DESIGN_INPUT_CHARS:  # findings from many repos can be large
+        raise HTTPException(status_code=413, detail="ticket plus code findings are too large to analyze")
 
     provider = sdlc_provider(req.provider)
     try:
@@ -1527,7 +1530,8 @@ REPO_CATALOG = {
     "starwall-mobile": "Mobile app (React Native, iOS + Android) for employees: feed and posts, recognition, "
                        "profiles, performance (evaluations, OKR approval), marketplace, live broadcast, login/SSO.",
 }
-MAX_CHOSEN_REPOS = 3
+# No cap on how many repos: a story that touches backend + web + admin + mobile needs all of them.
+# Each extra repo costs one more code finder run, so the prompt still asks for the smallest set.
 
 CHOOSE_REPOS_INSTRUCTIONS = """You decide which code repositories a Jira ticket needs changes in.
 A human checks your choice before any work starts.
@@ -1536,7 +1540,8 @@ A human checks your choice before any work starts.
 """ + "\n".join(f"- {name}: {text}" for name, text in REPO_CATALOG.items()) + """
 
 ## Rules
-- Pick the SMALLEST set of repositories that the ticket really needs, at most """ + str(MAX_CHOSEN_REPOS) + """.
+- Pick the SMALLEST set of repositories that the ticket really needs. There is no fixed limit:
+  include every repository with real work in it, and none without.
 - Data, rules, validation, permissions and API behaviour live in a backend. Pick the backend that owns
   the feature (feed -> sw-feeds, OKRs/reviews -> SW-Performance-API, marketplace -> sw-store,
   most other things -> SW-backend-core).
@@ -1585,7 +1590,7 @@ def repos_from_jira(labels: list[str], components: list[str]) -> list[dict]:
         name = by_lower.get(str(comp).strip().lower())
         if name and name not in [c["repo"] for c in chosen]:
             chosen.append({"repo": name, "reason": f"Jira component '{comp}'", "confidence": "high"})
-    return chosen[:MAX_CHOSEN_REPOS]
+    return chosen
 
 
 @app.post("/choose-repos")
@@ -1621,7 +1626,6 @@ def choose_repos(req: ChooseReposRequest, x_api_key: str | None = Header(default
         if r.repo not in seen:
             seen.add(r.repo)
             repos.append(r.model_dump())
-    repos = repos[:MAX_CHOSEN_REPOS]
     if not repos:
         raise HTTPException(status_code=502, detail="model could not choose a repository")
     return {"source": "ai", "repos": repos, "key": req.key,

@@ -123,10 +123,14 @@ class Watch:
         return False
 
 
-def decide(token, decision, notes=""):
+def decide(token, decision, notes="", extra=None):
     status, html = post("sw-decide", {"token": token, "decision": decision, "actor": ACTOR, "actor_role": "tester",
-                                      "notes": notes}, form=True)
+                                      "notes": notes, **(extra or {})}, form=True)
     return html
+
+
+def n_questions(analysis_id):
+    return int(psql(f"select jsonb_array_length(coalesce(analysis->'questions', '[]')) from sdlc.analyses where id = {analysis_id}")[0][0])
 
 
 def main():
@@ -183,10 +187,22 @@ def main():
         st1 = psql(f"select status from sdlc.analyses where id = {sid}")[0][0]
         check("analysis v1 marked rejected, v2 waiting", st1 == "rejected", f"v1 {st1}")
         check("old analysis link can't be used again", "already decided" in decide(token, "approved"))
-        check("analysis v2 approved", "Saved: approved" in decide(token2, "approved"))
+        nq = n_questions(sid2)
+        if nq:
+            page = get(f"sw-review?token={token2}")
+            check("review page has an answer box per question", page.count('name="answer_') == nq, f"{nq} questions")
+            check("approve without answers is refused", "still has no answer" in decide(token2, "approved"))
+            fields = {f"ai_decides_{i}": "on" for i in range(1, nq)} | {"answer_0": "Test answer: yes, in scope."}
+            check("analysis v2 approved once every question is answered or ticked", "Saved: approved" in decide(token2, "approved", extra=fields))
+            stored = psql(f"select jsonb_array_length(answers) from sdlc.analyses where id = {sid2}")[0][0]
+            check("answers stored with the analysis", stored == str(nq), f"{stored} of {nq}")
+        else:
+            check("analysis v2 approved (no questions)", "Saved: approved" in decide(token2, "approved"))
 
         print("3. M3 design: revise, then approve", flush=True)
         token, sid = w.open_request("design", 1)
+        if nq:
+            check("design review page shows the team's answers", "Test answer: yes, in scope." in get(f"sw-review?token={token}"))
         check("design revise accepted", "Saved: revise" in decide(
             token, "revise", "Test: keep the existing endpoints, add pagination to the list endpoint."))
         token2, sid2 = w.open_request("design", 2)

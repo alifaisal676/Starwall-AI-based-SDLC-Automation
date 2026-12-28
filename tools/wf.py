@@ -72,9 +72,13 @@ class Workflow:
         extra = {"onError": on_error} if on_error else {}
         return self.add(name, "n8n-nodes-base.httpRequest", 4.2, params, pos, creds=creds, **extra)
 
-    def gateway(self, name, path, body_expr, pos, timeout=300000):
-        return self.http(name, "POST", "={{ $env.GATEWAY_URL }}" + path, pos, body_expr, GW, timeout,
+    def gateway(self, name, path, body_expr, pos, timeout=300000, retry=False):
+        node = self.http(name, "POST", "={{ $env.GATEWAY_URL }}" + path, pos, body_expr, GW, timeout,
                          auth="httpHeaderAuth")
+        if retry:  # DeepSeek now and then returns JSON the gateway can't parse (HTTP 502): one retry, never more
+            next(n for n in self.nodes if n["name"] == name).update(
+                {"retryOnFail": True, "maxTries": 2, "waitBetweenTries": 5000})
+        return node
 
     def respond_html(self, name, pos):
         params = {"respondWith": "text", "responseBody": "={{ $json.html }}",

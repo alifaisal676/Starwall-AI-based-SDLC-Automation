@@ -1,8 +1,13 @@
 """Drive one story through M1 -> M3 -> M4 for testing, approving every gate as a test actor.
 
-Usage:  python tools/test_run.py SW-4231 [--timeout-min 45] [--pin SW-backend-core=<sha> ...] [--start m3|m4]
+Usage:  python tools/test_run.py SW-4231 [--timeout-min 45] [--pin SW-backend-core=<sha> ...] [--docs-latest] [--start m3|m4]
+                                    [--answers answers.json]
 
 --pin makes the code finder read that commit instead of the branch head (to re-run a story on old code).
+--docs-latest: with --pin, read CLAUDE.md/context.md from today's working branch (old code + new guidance files).
+--answers: the M1 gate needs an answer to every analysis question. The file maps keywords to answers,
+  e.g. {"super index|position": "Always first, and the default."}; a question gets the answer of the first
+  entry with a keyword ("|" = or) found in it, case ignored. Questions without a match are ticked "the AI may decide".
 
 Only for dry_run testing: refuses to run when jira_write_mode is live. Approvals are recorded as
 "Claude (test run for Ali Faisal)" so they can be told apart from real human decisions.
@@ -34,6 +39,17 @@ def post(path, data, form=False):
         return r.read().decode("utf-8", "replace")
 
 
+def answer_fields(analysis_id, answers):
+    """Form fields for the M1 gate: answer_<i> for questions with a keyword match, ai_decides_<i> for the rest."""
+    rows = psql(f"select q from sdlc.analyses a, jsonb_array_elements_text(a.analysis->'questions') q where a.id = {analysis_id}")
+    fields = {}
+    for i, (q,) in enumerate(rows):
+        hit = next((a for k, a in answers.items() if any(w.strip().lower() in q.lower() for w in k.split("|"))), None)
+        fields[f"answer_{i}" if hit else f"ai_decides_{i}"] = hit or "on"
+        print(f"  Q{i + 1}: {q[:110]}\n      -> {hit or '(AI may decide)'}", flush=True)
+    return fields
+
+
 def main():
     key = sys.argv[1].upper()
     limit = 60 * float(sys.argv[sys.argv.index("--timeout-min") + 1]) if "--timeout-min" in sys.argv else 45 * 60
@@ -45,7 +61,11 @@ def main():
     pin = dict(a.split("=", 1) for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--pin")
     start = sys.argv[sys.argv.index("--start") + 1] if "--start" in sys.argv else "m1"  # m1 | m3 | m4 (retry a later step)
     print(f"{key}: starting {start.upper()}" + (f" pinned to {pin}" if pin else ""), flush=True)
-    post(f"sw-{start}", {"key": key, "pin": pin} if start == "m1" else {"key": key})
+    answers = json.loads(Path(sys.argv[sys.argv.index("--answers") + 1]).read_text(encoding="utf-8")) if "--answers" in sys.argv else {}
+    docs = "latest" if "--docs-latest" in sys.argv else ""
+    if docs:
+        print(f"{key}: guidance files (CLAUDE.md) from today's working branch", flush=True)
+    post(f"sw-{start}", {"key": key, "pin": pin, "docs_branch": docs} if start == "m1" else {"key": key})
     approved = set()
     while time.time() - t0 < limit:
         time.sleep(15)
@@ -62,8 +82,11 @@ def main():
                 f"where q.jira_key = '{key}' and q.status = 'open'"):
             if token in approved:
                 continue
-            html = post("sw-decide", {"token": token, "decision": "approved", "actor": ACTOR, "actor_role": "tester",
-                                      "notes": "Automated end-to-end test approval (dry run)"}, form=True)
+            form = {"token": token, "decision": "approved", "actor": ACTOR, "actor_role": "tester",
+                    "notes": "Automated end-to-end test approval (dry run)"}
+            if kind == "analysis":
+                form.update(answer_fields(sid, answers))
+            html = post("sw-decide", form, form=True)
             ok = "Saved: approved" in html
             print(f"{key}: {kind} #{sid} {'approved' if ok else 'NOT approved'} at {int(time.time() - t0)}s", flush=True)
             if not ok:

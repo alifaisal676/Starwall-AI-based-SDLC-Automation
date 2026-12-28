@@ -3,16 +3,16 @@
  "model": "deepseek-v4.1-flash (cloudflare)",
  "key": "SW-4229",
  "backlog": {
-  "summary": "The story is split into eight backend tasks that build the AI layer feature by feature (provider client, suppressed fact table, scope check, ask endpoint, explain/capabilities, graph specs, comparison tables, question cap), six UI tasks that build the Figma screens and states in sw-admin, seven Back Office tasks that wire each section of the story to those APIs, and one QA task running SV3-01 to SV3-28.",
+  "summary": "The story is split into a backend AI layer for SW-backend-core (provider client, suppressed fact table, ask/explain/graph/comparison/capabilities endpoints with number validation and refusals), the Ask AI panel screens in sw-admin built from the Figma states (UI), the panel wiring per story section (FE BackOffice), and one manual QA plan. Every number and graph is built server-side from the existing dashboard data, so UI tasks only lay out screens and FE tasks only wire state and API calls.",
   "tasks": [
    {
     "domain": "BE",
-    "title": "BE: Build real AI provider client with JSON mode, timeout, retry and availability flag",
-    "description": "Replace the commented-out stub in src/openai/openai/openai.service.ts with a working provider client configured from config (base URL, key, model, timeout) and expose generateJson(prompt, schema, timeoutMs) with temperature 0, JSON response mode, one retry, per-request timeout and no-training/no-retention headers. Wire ConfigModule and HttpModule in openai.module.ts so the survey module can inject the client, keeping the existing controller route disabled.",
+    "title": "BE: Build real AI provider client with JSON mode, timeout and retry",
+    "description": "Replace the commented-out constructor and generateText() in src/openai/openai/openai.service.ts with a working provider client configured from config (base URL, key, model, timeout, availability flag) and expose generateJson(prompt, schema, timeoutMs). Wire ConfigModule and HttpModule in openai.module.ts and export the client for the survey module, keeping the existing controller route disabled.",
     "acceptance_criteria": [
-     "generateJson returns parsed JSON matching the given schema and maps provider errors and timeouts to a typed unavailable/timeout error.",
-     "Config keys for base URL, key, model, timeout and max questions per user per day are read from config, never hardcoded.",
-     "Unit tests cover the single retry, the timeout and the unavailable path."
+     "generateJson sends a JSON-mode request at temperature 0 and returns parsed JSON for a supplied schema.",
+     "A provider error or timeout is retried once and then surfaced as a typed unavailable/timeout error the caller maps to 503/504.",
+     "Provider base URL, key, model and timeout come from config only, with no provider name hardcoded."
     ],
     "files": [
      "src/openai/openai/openai.service.ts",
@@ -22,85 +22,86 @@
     "points": 3,
     "depends_on": [],
     "repo": "SW-backend-core",
-    "section": "AI provider client",
+    "section": "AI provider client and config",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "BE",
-    "title": "BE: Build suppressed fact table and graph data set for the resolved survey scope",
-    "description": "Add ResultsContextService that reads SurveyDashboardService/score-engine output (overview, dimension, departments, demographics, filterOptions) for the resolved scope and produces the fact table plus graph data set, dropping every entry with hidden=true or respondents below 5 (below 10 for comments). It also rejects complement scopes whose residual group would fall under the minimum.",
+    "title": "BE: Build suppressed fact table and graph data set from dashboard results",
+    "description": "Implement ResultsContextService in src/survey/ai/results-context.service.ts: read SurveyDashboardService output (overview, dimension, departments, demographics, filterOptions) for the resolved scope and build the fact table plus graph data set, dropping every entry flagged hidden or with respondents below 5 (below 10 for comments). Reject complement scopes whose residual group would fall under the minimum, using the score-engine constants instead of re-declaring them.",
     "acceptance_criteria": [
-     "AC-10: no hidden or below-minimum group appears in the fact table; they come back only as label plus below_minimum markers.",
-     "Unit tests with score-engine fixtures prove the 5/10 thresholds and the complement-scope guard (refuse below 5, allow above).",
-     "No free-text comments or respondent-level rows are ever included."
+     "Groups with respondents under 5 (under 10 for comments) never appear in the fact table, with unit tests on score-engine fixtures.",
+     "A complement request (organisation without departments X and Y) is refused when the residual count is under 5 and allowed when it is above.",
+     "The fact table carries indexes, dimensions, questions, participation, demographics and department-vs-organisation values with the same numbers the dashboard endpoints return."
     ],
     "files": [
      "src/survey/ai/results-context.service.ts"
     ],
-    "size": "M",
+    "size": "L",
     "points": 3,
     "depends_on": [],
     "repo": "SW-backend-core",
-    "section": "Suppressed fact table",
+    "section": "Suppressed fact table from dashboard results",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "BE",
-    "title": "BE: Resolve allowed survey scope from JWT and refuse other departments",
-    "description": "Add the scope map used by the AI endpoints: org admin gets organisation scope and all departments, a department head gets exactly one department. Requests for another department return a 200 refusal naming the department the user may see, with no figures, and nothing is filtered in the frontend.",
+    "title": "BE: Add POST /survey/ai/ask with scope check, rate limit and number validation",
+    "description": "Create survey-ai.controller.ts and survey-ai.service.ts with AskAiDto in ask-ai.dto.ts: resolve the allowed scope from the JWT (org admin = organisation, department head = own department only), apply the configurable per-user per-day rate limit, short-circuit on zero responses, prompt the model with the fact table only, validate every number in the returned text against the fact table and replace the text with a deterministic template answer (fallback=true) on mismatch. Register controller, services and OpenaiModule in survey.module.ts and add unit tests for scope resolution, rate limit and validation.",
     "acceptance_criteria": [
-     "AC-9 / SV3-23: a department-head user asking about another department gets no numbers, only a refusal naming their own department.",
-     "Unit tests cover org admin, department head and an unknown department id.",
-     "Scope is resolved before any dashboard data is read."
-    ],
-    "files": [
-     "src/survey/ai/survey-ai.service.ts"
-    ],
-    "size": "S",
-    "points": 2,
-    "depends_on": [],
-    "repo": "SW-backend-core",
-    "section": "Survey results scope check",
-    "figma_links": [],
-    "design_notes": []
-   },
-   {
-    "domain": "BE",
-    "title": "BE: Add POST /survey/ai/ask with number validation and template fallback",
-    "description": "Add ask-ai.dto.ts, SurveyAiController and SurveyAiService orchestration: empty-result short circuit before the model call, prompt built from the fact table only, model call through generateJson, validation of every number in the returned text against the fact table, deterministic template answer with fallback=true on mismatch, and the refusal and clarification answers. Register controller, services and OpenaiModule in survey.module.ts.",
-    "acceptance_criteria": [
-     "AC-3, AC-4, AC-5, AC-12: every quoted number exists in the fact table, an unknown number triggers fallback=true, and each answer carries result.what/meaning/source plus aiLabel.",
-     "SV3-10, SV3-11, SV3-13, SV3-24: fixed refusals for missing data, outside benchmarks, off-topic questions and individual answers; SV3-12 returns exactly one clarification with up to three options.",
-     "SV3-25: a zero-response survey returns intent 'empty' and the LLM client is never called (mock assertion)."
+     "AC-3/AC-9: answers are built only from the fact table and a department head asking about another department gets a 200 refusal with no figures.",
+     "A model number absent from the fact table returns the template answer with fallback=true, covered by a unit test.",
+     "A zero-response survey returns intent 'empty' without calling the model, and exceeding the daily cap returns 429."
     ],
     "files": [
      "src/survey/ai/survey-ai.controller.ts",
-     "src/survey/ai/ask-ai.dto.ts",
      "src/survey/ai/survey-ai.service.ts",
+     "src/survey/ai/ask-ai.dto.ts",
      "src/survey/survey.module.ts"
     ],
     "size": "L",
     "points": 5,
     "depends_on": [
      1,
-     2,
-     3
+     2
     ],
     "repo": "SW-backend-core",
-    "section": "Ask a question about the results",
+    "section": "Ask AI question answering",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "BE",
-    "title": "BE: Add explain-results and capabilities endpoints for the panel",
-    "description": "Add POST /survey/ai/explain, which builds the reproducible summary of the current scope (overall picture, strongest and weakest dimension, notable gaps) from fact-table values, and GET /survey/ai/capabilities returning available, hasResults, scopeLabel, periodLabel, suggestedPrompts and remainingQuestionsToday.",
+    "title": "BE: Return fixed refusal and clarification answers for unsafe or unclear questions",
+    "description": "Add the refusal and clarification paths to SurveyAiService: off-topic question, outside benchmark request, individual-answer request, out-of-scope department, insufficient responses, subtraction attempt, and unclear questions answered with exactly one clarifying question plus up to three quick options. All refusals are fixed text with no figures, and prompt-injection attempts in the question or comments cannot change the intent.",
     "acceptance_criteria": [
-     "AC-2 / SV3-03: explain returns a plain-language summary with strongest and weakest area for the current scope.",
-     "Capabilities returns the empty-state and service-down information without asking a question.",
-     "SV3-26: provider error or timeout maps to 503 and the rest of the dashboard endpoints still answer 200."
+     "AC-4/AC-10/AC-11: off-topic, benchmark, individual-answer and out-of-scope questions return a fixed refusal with no numbers.",
+     "An unclear question returns intent 'clarify' with one question and up to three clarificationOptions.",
+     "Security test: an injection attempt in the question text cannot produce an intent or figure outside the fact table."
+    ],
+    "files": [
+     "src/survey/ai/survey-ai.service.ts"
+    ],
+    "size": "M",
+    "points": 3,
+    "depends_on": [
+     3
+    ],
+    "repo": "SW-backend-core",
+    "section": "Refusals, clarification and empty states",
+    "figma_links": [],
+    "design_notes": []
+   },
+   {
+    "domain": "BE",
+    "title": "BE: Add POST /survey/ai/explain returning the current scope summary",
+    "description": "Implement the explain endpoint and its deterministic prompt over the fact table so the 'Explain these results' summary is reproducible: overall picture, strongest and weakest dimension, and notable gaps, in the same AiAnswer shape with result.what, result.meaning and source (survey, scope, period).",
+    "acceptance_criteria": [
+     "AC-2: explain returns a plain-language summary of the current scope with overall picture, strongest and weakest area.",
+     "The same scope and period return the same summary, and every quoted number exists in the fact table.",
+     "The response carries the source line (survey name, scope, period) and aiLabel=true."
     ],
     "files": [
      "src/survey/ai/survey-ai.controller.ts",
@@ -110,117 +111,121 @@
     "size": "M",
     "points": 2,
     "depends_on": [
-     4
+     3
     ],
     "repo": "SW-backend-core",
-    "section": "Explain these results",
+    "section": "Explain these results summary",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "BE",
-    "title": "BE: Build graph specs server-side and add POST /survey/ai/graph",
-    "description": "Implement the deterministic graph spec builder for bar chart and table (title, scope, period, labelled axes, series values from the fact table, suppressed markers) plus the intent mapping for lowest-N filtering, and expose POST /survey/ai/graph that builds or edits a graph from a natural-language request. The model never produces values.",
+    "title": "BE: Build deterministic graph spec and POST /survey/ai/graph for bar and table",
+    "description": "Add the graph spec builder to SurveyAiService and the graph route: build bar chart or table specs with id, title, scopeLabel, periodLabel, axis labels, series and suppressed markers from fact-table values, support natural-language edits such as 'show only the lowest five' via previousGraphSpec, and return 400 when no chart is possible. Model never supplies values; add unit tests for titles, axes and lowest-N ordering.",
     "acceptance_criteria": [
-     "AC-6 / SV3-14, SV3-15: graph spec carries title, scope, period, axis labels and values identical to the dashboard for the scope.",
-     "SV3-16: 'show only the lowest five' returns the five lowest values in correct order.",
-     "Unit tests cover bar and table ordering, lowest-N and the suppressed markers."
+     "AC-6: every graph spec carries title, scope, period and labelled axes with values taken from the fact table.",
+     "A 'lowest five' edit returns exactly the five lowest dimensions in ascending order for bar and table.",
+     "A request that cannot produce a chart returns 400."
     ],
     "files": [
      "src/survey/ai/survey-ai.service.ts",
-     "src/survey/ai/survey-ai.controller.ts",
+     "src/survey/ai/survey-ai.controller.ts"
+    ],
+    "size": "L",
+    "points": 3,
+    "depends_on": [
+     2,
+     3
+    ],
+    "repo": "SW-backend-core",
+    "section": "AI graphs built server-side",
+    "figma_links": [],
+    "design_notes": []
+   },
+   {
+    "domain": "BE",
+    "title": "BE: Add comparison answers for departments, department vs organisation and demographics",
+    "description": "Extend the ask flow with the comparison intent: compare departments with each other, one department with the organisation, and demographic groups, returning a comparison table (columns, rows with label, value, unit, diffVsOrg) plus a short explanation of the biggest gaps. Groups below the minimum response count come back only as {label, reason} suppressed markers, never with a score.",
+    "acceptance_criteria": [
+     "AC-8: department-to-department, department-to-organisation and demographic comparisons return a table and a plain-language biggest-gap explanation.",
+     "AC-10: a group below 5 responses appears only as a suppressed marker with a not-enough-responses reason.",
+     "Every comparison row value matches the dashboard endpoint for the same scope."
+    ],
+    "files": [
+     "src/survey/ai/survey-ai.service.ts",
      "src/survey/ai/ask-ai.dto.ts"
     ],
     "size": "M",
     "points": 3,
     "depends_on": [
-     2
-    ],
-    "repo": "SW-backend-core",
-    "section": "Prepare and change graphs",
-    "figma_links": [],
-    "design_notes": []
-   },
-   {
-    "domain": "BE",
-    "title": "BE: Build comparison tables for departments, department vs organisation and demographics",
-    "description": "Add the comparison output shape and builder in SurveyAiService: departments against each other, a department against the organisation, and demographic groups (gender, age, tenure, location) taken from the fact table, with columns, rows carrying value/unit/diffVsOrg, suppressed rows as label plus reason, and a short plain-language statement of the biggest gaps.",
-    "acceptance_criteria": [
-     "AC-8 / SV3-18, SV3-19, SV3-20: comparisons return a table or graph plus an explanation of the biggest gap.",
-     "AC-10 / SV3-21: a group below the minimum appears only as a 'not enough responses' marker and is not mixed into the figures.",
-     "SV3-22: a request that would expose a hidden group by subtraction returns a refusal with no figures."
-    ],
-    "files": [
-     "src/survey/ai/survey-ai.service.ts",
-     "src/survey/ai/results-context.service.ts"
-    ],
-    "size": "M",
-    "points": 3,
-    "depends_on": [
+     2,
+     3,
      6
     ],
     "repo": "SW-backend-core",
-    "section": "Compare departments and groups",
+    "section": "AI comparisons of departments and groups",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "BE",
-    "title": "BE: Cap AI questions per user per day and return 429",
-    "description": "Add the in-memory per-user per-day counter behind config (default 50 questions per user per day) in the ask and graph paths, returning 429 with a short limit message and exposing the remaining count through the capabilities endpoint.",
+    "title": "BE: Add GET /survey/ai/capabilities for availability, empty state and prompts",
+    "description": "Implement the capabilities route returning available, hasResults, scopeLabel, periodLabel, suggestedPrompts and remainingQuestionsToday for the resolved scope, so the panel can show the empty and service-down states and suggested prompts without asking a question.",
     "acceptance_criteria": [
-     "After the configured number of questions the endpoint returns 429 and no model call is made.",
-     "The cap and its message are configurable without code changes.",
-     "Integration test covers the 429 path and remainingQuestionsToday."
+     "The route returns available=false or hasResults=false for a survey with no responses without calling the model.",
+     "suggestedPrompts and remainingQuestionsToday reflect the configured limits for the current user.",
+     "The route applies the same JWT scope check as the ask route."
     ],
     "files": [
+     "src/survey/ai/survey-ai.controller.ts",
      "src/survey/ai/survey-ai.service.ts"
     ],
     "size": "S",
     "points": 1,
     "depends_on": [
-     4
+     2,
+     3
     ],
     "repo": "SW-backend-core",
-    "section": "Question limit per user",
+    "section": "AI panel capabilities",
     "figma_links": [],
     "design_notes": []
    },
    {
     "domain": "UI",
-    "title": "[UI] Build Ask AI panel shell with welcome, suggested prompts and input bar",
-    "description": "Build the panel container in sw-admin with its header (survey, scope and period), the welcome message, the suggested prompt chips and the input bar with send, plus the panel's empty state. Scope: panel frame, header labels, chip list, input and send button, welcome copy.",
+    "title": "[UI] Build Ask AI panel shell with header, prompt chips, input bar and welcome state",
+    "description": "Build the panel layout in survey-ai-panel.component.html: header with scope and period, the 'Explain these results' button, suggested prompt chips and the input bar with Send, plus the empty/welcome state with the greeting text. Static markup only, no API calls; the greeting must not promise action plans, which belong to SV-04.",
     "acceptance_criteria": [
-     "AC-1 / SV3-01, SV3-02: the panel renders in the organisation view and in the selected department view with scope and period visible in the header.",
-     "Suggested prompts come from the capabilities payload and are shown before the first question.",
-     "Panel layout matches the Figma screens for both the empty state and the welcome state."
+     "AC-1: the panel shell with header, Explain button, suggested prompt chips and input bar matches screens 01 and 02.",
+     "The welcome text and the empty state show the AI greeting and prompt chips as drawn.",
+     "No API calls are made from the component at this stage."
     ],
     "files": [
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html",
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts"
+     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
     ],
     "size": "M",
-    "points": 2,
+    "points": 3,
     "depends_on": [],
     "repo": "sw-admin",
     "section": "",
     "figma_links": [
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-12867",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-10513"
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-10513",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14600"
     ],
     "design_notes": [
-     "Suggested prompt chips include 'generate action plan' and 'generate a graphic image for me', which belong to SV-04 or are unclear; only survey-result prompts are built here.",
-     "Screen 01 shows the panel over the Overview without saying whether it is a drawer, side panel or page section; treated as a panel alongside the overview tiles."
+     "Screens 01 and 02 greet with 'create action plans' and offer a 'generate action plan' chip; action plans belong to SV-04 and are out of scope here.",
+     "Screen 01 shows the empty state and the welcome state on the same canvas; the trigger that switches between them is not drawn."
     ]
    },
    {
     "domain": "UI",
-    "title": "[UI] Build answer cards with what/meaning/source line and AI label",
-    "description": "Build the answer bubble used for summaries and answers: the question title, the plain-language answer body, the source line (survey, scope, period) and the 'written by AI, check the figures' label, including the executive summary, department indices and max-gap-by-demographics answer layouts.",
+    "title": "[UI] Build answer thread with result text, AI label, source line and comparison table",
+    "description": "Build the message list in the panel template: question bubble, answer card with the result, the plain-language meaning, the source line (survey, scope, period), the 'Written by AI. Check the figures' label, the comparison table with its 'not enough responses' rows, and the clarification message with up to three quick option buttons.",
     "acceptance_criteria": [
-     "AC-5 / SV3-08, SV3-09: each answer shows the result, its plain-language meaning, the source line and the AI label.",
-     "Answer text and any emphasis render correctly for multi-paragraph answers.",
-     "Layout matches the answer screens for summary, indices and demographic gap answers."
+     "AC-5/AC-12: each answer card shows what the result is, what it means, its source and the AI label (TC SV3-08, SV3-09).",
+     "The comparison table renders score rows and a 'not enough responses to show results' row for a suppressed group (SV3-21).",
+     "The clarification card shows one question and up to three quick options (SV3-12)."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
@@ -234,109 +239,55 @@
     "section": "",
     "figma_links": [
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-10640",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-10875",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-11156"
-    ],
-    "design_notes": [
-     "Screens show benchmark wording ('Above target (70)', 'Below benchmark') that the story forbids; no benchmark styling is built.",
-     "Screens show 'Export Summary' on charts where the story only asks for Download on graphs."
-    ]
-   },
-   {
-    "domain": "UI",
-    "title": "[UI] Build chart cards with labelled axes, comparison tables and Download button",
-    "description": "Build the in-panel graph card: chart title with scope and period, labelled X and Y axes, the bar chart and table variants, the comparison table with suppressed rows showing 'not enough responses', and a Download button on every card.",
-    "acceptance_criteria": [
-     "AC-6 / SV3-14: chart card shows title, scope, period and labelled axes.",
-     "AC-10 / SV3-21: a suppressed group renders as a 'not enough responses to show results' row without a value.",
-     "Every chart card has a Download button."
-    ],
-    "files": [
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
-    ],
-    "size": "M",
-    "points": 3,
-    "depends_on": [
-     9
-    ],
-    "repo": "sw-admin",
-    "section": "",
-    "figma_links": [
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-11156",
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-11475",
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-11822",
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-12111",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14623"
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14670",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14805"
     ],
     "design_notes": [
-     "Screens show an 'Export Summary' action and a 'Threshold: 10 pts' line that are not in the design; only Download is built and the threshold is left out.",
-     "Screen 11 shows a per-gender table with diff-to-organisation points, which is the comparison table variant; the graph screen shows the bar variant."
+     "Screens 06, 09, 10 and 11 quote outside figures ('industry benchmark of 70', '22% above average', 'Below benchmark'); the story forbids outside figures, so the table and text must show survey results only.",
+     "Screens 09, 10 and 11 offer an 'Export Summary' action on charts; the story only mentions a Download button per graph.",
+     "Screens 09 and 10 label a 'Threshold: 10 pts' marker; the story does not define this threshold, so it is not built."
     ]
    },
    {
     "domain": "UI",
-    "title": "[UI] Build the Explain these results summary card and its button state",
-    "description": "Build the 'Explain these results' button at the top of the panel and the summary card it produces: overall picture, strongest and weakest dimension with unfavourable share, notable gap, source line and AI label.",
+    "title": "[UI] Build chart card with title, scope, period, labelled axes and Download button",
+    "description": "Build the chart card used inside answers: title line with scope and period, the chart canvas area with x and y axis labels, and the Download button in the card header. Bar chart and table variants only, as the design scopes this release to those two types.",
     "acceptance_criteria": [
-     "AC-2 / SV3-03: the button is visible at the top of the panel and the summary card shows strongest and weakest areas.",
-     "The card ends with the source line and the AI label.",
-     "Layout matches the Explain these results screen."
+     "AC-6/AC-7: the card shows title, scope, period, axis labels and a Download button (SV3-14, SV3-17).",
+     "A table variant of the same card renders rows and values without a canvas.",
+     "The card has no API calls and receives its spec from the parent component."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
     ],
     "size": "S",
-    "points": 1,
+    "points": 2,
     "depends_on": [
      9
     ],
     "repo": "sw-admin",
     "section": "",
     "figma_links": [
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14600"
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-10875",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14623"
     ],
     "design_notes": [
-     "The screen shows index and dimension scores that the current dashboard frontend does not display yet (SV-01/SV-02 dependency)."
+     "Screen 07 shows a chart without a Download button while screen 14623 shows one; the story requires Download on every graph, so it is built on both.",
+     "Line and gauge chart types are not drawn; the design scopes this release to bar and table."
     ]
    },
    {
     "domain": "UI",
-    "title": "[UI] Build refusal state screens for scope, privacy and off-topic answers",
-    "description": "Build the refusal answer variants shown in the panel: department head asking about another department, off-topic question, outside figures requested, one person's answers, small group in a comparison and working out a small group by subtraction, each with its own wording, source line and AI label.",
+    "title": "[UI] Build loading, no-results, refusal and service-down states of the panel",
+    "description": "Build the remaining panel states in the template: progress indicator with the 'Reading results for N departments\u2026' text, no-results message, off-topic, outside-figures, individual-answer, out-of-scope department and subtraction refusals, and the 'Ask AI is not available right now' state with a Try again button.",
     "acceptance_criteria": [
-     "AC-9, AC-10, AC-11 / SV3-21, SV3-23, SV3-24: each refusal renders as a normal answer bubble with no figures and the correct fixed wording.",
-     "Refusals keep the source line and the AI label where the screen shows them.",
-     "Layout matches all six refusal screens."
-    ],
-    "files": [
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
-    ],
-    "size": "M",
-    "points": 3,
-    "depends_on": [
-     9
-    ],
-    "repo": "sw-admin",
-    "section": "",
-    "figma_links": [
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14730",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14789",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14770",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14751",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14670",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14709"
-    ],
-    "design_notes": [
-     "The outside-figures screen offers 'I can compare Engineering with the organisation or with other departments', which is a suggestion action not described in the story; built as plain text only."
-    ]
-   },
-   {
-    "domain": "UI",
-    "title": "[UI] Build no-results, service-down, slow-answer and unclear-question states",
-    "description": "Build the remaining panel states: no results yet message, AI service not available block with a Try again button, the progress indicator with its 'reading results\u2026' line, and the clarification answer with up to three quick option buttons.",
-    "acceptance_criteria": [
-     "AC-12 / SV3-25, SV3-26, SV3-27, SV3-12: each state renders with its own message and the service-down state offers Try again while the dashboard stays usable.",
-     "The progress indicator is shown while a question is in flight and replaced by the answer.",
-     "Layout matches the four state screens."
+     "AC-12: the progress indicator, no-results message and service-down message with retry are laid out as drawn (SV3-25, SV3-26, SV3-27).",
+     "Each refusal state shows its short message and, where drawn, the source line and AI label.",
+     "The service-down state is confined to the panel so the rest of the dashboard stays usable."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.html"
@@ -349,24 +300,28 @@
     "repo": "sw-admin",
     "section": "",
     "figma_links": [
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14828",
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14845",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14730",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14828",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14789",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14770",
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14751",
      "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14866",
-     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14805"
+     "https://www.figma.com/design/y6PAJQbdx0pwDtiI1RGvGU/MyStarWall?node-id=10362-14709"
     ],
     "design_notes": [
-     "The no-results and slow-answer screens still show 'Ask AI is not available' in the footer while the input is active, which contradicts the story; input stays enabled.",
-     "No rate-limit (429) screen is drawn; the limit message has to be invented."
+     "The no-results (14828) and slow-answer (14866) screens still show 'Ask AI is not available' above the Send button, which contradicts their own state; treat it as a stale copy of the service-down screen.",
+     "Screen 14730 (department head) shows the scope header 'Finance \u00b7 Q1 2026' while the rest of the panel in that frame is labelled Engineering; the header must follow the user's own scope."
     ]
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Where it lives: Wire the Ask AI panel into the survey dashboard for organisation and department scope",
-    "description": "Add askAi, explainResults, requestGraph and getAiCapabilities to the survey service with their TypeScript interfaces, and mount SurveyAiPanelComponent in the survey dashboard layout for organisation scope and for the selected department, resolving survey id and scope from route and query params. Declare the component in the survey feature module.",
+    "title": "FE: BackOffice => Where it lives: Mount the panel in organisation and department views and load its scope and prompts",
+    "description": "Add askAi, explainResults, requestGraph and getAiCapabilities plus the AiAnswer and GraphSpec interfaces to survey.service.ts, and mount SurveyAiPanelComponent in survey-status.component.html for organisation scope and for the selected department, resolving survey id and scope from the route/query params and loading capabilities. Declare the component in survey.module.ts.",
     "acceptance_criteria": [
-     "AC-1 / SV3-01, SV3-02: the panel appears in the organisation view and in the department view and sends the correct scope in every call.",
-     "Capabilities are loaded on open to drive suggested prompts, the empty state and the remaining-question count.",
-     "HTTP errors from the AI endpoints are surfaced to the panel state instead of breaking the dashboard."
+     "AC-1: the panel renders in the organisation view and in a selected department view, with the survey, scope and period visible in the header (SV3-01, SV3-02).",
+     "Suggested prompts and the empty/availability flags come from GET /survey/ai/capabilities.",
+     "All four AI calls go through SurveyService following the existing baseUrl convention."
     ],
     "files": [
      "src/app/pages/survey/service/survey.service.ts",
@@ -377,7 +332,7 @@
     "size": "M",
     "points": 3,
     "depends_on": [
-     5,
+     8,
      9
     ],
     "repo": "sw-admin",
@@ -387,23 +342,23 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Asking questions: Send questions, keep the thread and render answers with clarification options",
-    "description": "Wire the input bar and suggested prompts to POST /survey/ai/ask, keep the in-memory message thread for the current scope, append the question and the answer, and render clarification answers with their quick option buttons that send the chosen option as the next question.",
+    "title": "FE: BackOffice => Asking questions: Send questions and render answers, source lines and clarification options",
+    "description": "Wire the input bar and prompt chips to POST /survey/ai/ask with the current scope and an in-memory conversation id, keep the message thread in the component, and render each answer with its result, meaning, source line and AI label; clicking a clarification option sends it as the next question. Show the progress indicator while the request is in flight.",
     "acceptance_criteria": [
-     "AC-12 / SV3-04, SV3-06, SV3-07, SV3-12: asking a question shows it and its answer in the thread, and a clarification shows one question with up to three options that can be clicked.",
-     "The thread resets when the scope changes and is not persisted server-side.",
-     "Empty question input cannot be sent and the 500 character limit is enforced."
+     "AC-5/AC-12: each answer shows what the result is, what it means, its source and the AI label (SV3-04, SV3-08, SV3-09).",
+     "The thread keeps the questions and answers for the current scope and a clarification option sends a follow-up question (SV3-12).",
+     "A progress indicator is visible from send until the answer arrives (SV3-27)."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts",
      "src/app/pages/survey/service/survey.service.ts"
     ],
-    "size": "S",
-    "points": 2,
+    "size": "M",
+    "points": 3,
     "depends_on": [
-     4,
+     3,
      10,
-     14
+     13
     ],
     "repo": "sw-admin",
     "section": "Asking questions",
@@ -412,22 +367,21 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Explanations: Show the answer explanation and wire the Explain these results button",
-    "description": "Render the result/meaning/source parts of every answer with the AI label, and wire the 'Explain these results' button to POST /survey/ai/explain for the current scope.",
+    "title": "FE: BackOffice => Explanations: Wire the Explain these results button to the summary endpoint",
+    "description": "Call POST /survey/ai/explain for the current scope when the user clicks 'Explain these results' and add the returned summary as an answer in the thread with its source line and AI label.",
     "acceptance_criteria": [
-     "AC-2, AC-5 / SV3-03, SV3-08, SV3-09: the button returns a summary of the current scope and every answer shows result, meaning, source and the AI label.",
-     "Explain uses the same scope and period as the panel header.",
-     "Clicking the button twice does not duplicate the summary in the thread."
+     "AC-2: clicking the button shows a plain-language summary with overall picture and strongest and weakest areas (SV3-03).",
+     "The summary is added to the thread without clearing earlier messages.",
+     "A failure of the explain call shows the service-down state inside the panel only."
     ],
     "files": [
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts",
-     "src/app/pages/survey/service/survey.service.ts"
+     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts"
     ],
     "size": "S",
-    "points": 2,
+    "points": 1,
     "depends_on": [
      5,
-     12
+     13
     ],
     "repo": "sw-admin",
     "section": "Explanations",
@@ -436,12 +390,12 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Graphs: Request graphs, render them with Chart.js and change them in words",
-    "description": "Call POST /survey/ai/graph for graph requests and for follow-up changes such as 'show only the lowest five', render the returned spec as a Chart.js bar chart or table with its title, scope, period and axis labels, and send the previous graph spec with the next request so the chart is edited instead of duplicated.",
+    "title": "FE: BackOffice => Graphs: Render AI graphs with Chart.js and let users change them in words",
+    "description": "Draw the GraphSpec returned by /ask and /graph with Chart.js in the panel using the same pattern as survey-status.component.ts, and send a follow-up request with the current graph spec as previousGraphSpec when the user asks for a change such as 'show only the lowest five'.",
     "acceptance_criteria": [
-     "AC-6 / SV3-14, SV3-15, SV3-16: the chart appears with title, scope, period and labelled axes and updates to the lowest five when asked.",
-     "Chart values come only from the returned spec and are rendered with the existing survey-status Chart.js pattern.",
-     "A graph request that returns 400 shows a short message instead of an empty chart."
+     "AC-6: a returned graph renders with its title, scope, period, axis labels and values (SV3-14, SV3-15).",
+     "Asking for a change re-renders the same card with the new spec (SV3-16).",
+     "The chart is drawn from the server spec only, with no client-side recalculation of values."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts",
@@ -451,7 +405,8 @@
     "points": 3,
     "depends_on": [
      6,
-     11
+     11,
+     13
     ],
     "repo": "sw-admin",
     "section": "Graphs",
@@ -460,12 +415,12 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Downloading graphs: Download the rendered chart as a PNG matching the screen",
-    "description": "Export the rendered chart canvas as a PNG with the chart title, scope label and period drawn into the image, triggered by the Download button on the chart card.",
+    "title": "FE: BackOffice => Downloading graphs: Export the on-screen chart as a PNG with title, scope and period",
+    "description": "Implement the Download action on a chart card: export the rendered canvas as a PNG with the title, scope and period drawn in, so the file shows the same figures as the screen.",
     "acceptance_criteria": [
-     "AC-7 / SV3-17: Download produces a PNG that contains title, scope, period, axis labels and the same figures as the screen.",
-     "The filename includes the chart title and period.",
-     "The download works for both the bar chart and the table card."
+     "AC-7: Download produces a PNG containing title, scope, period and the same values as the on-screen chart (SV3-17).",
+     "The file name includes the graph title and period.",
+     "Download works for every chart card in the thread, not only the latest one."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts"
@@ -473,7 +428,7 @@
     "size": "S",
     "points": 2,
     "depends_on": [
-     18
+     16
     ],
     "repo": "sw-admin",
     "section": "Downloading graphs",
@@ -482,22 +437,22 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => Comparisons: Show comparison tables with suppressed groups and the biggest gaps",
-    "description": "Render the comparison payload from the answer and graph endpoints as a table or chart with a short explanation of the biggest gaps, and show suppressed groups as a 'not enough responses' row instead of a value.",
+    "title": "FE: BackOffice => Comparisons: Render comparison tables and gap explanations for departments and demographics",
+    "description": "Render the comparison payload from /ask (columns, rows with value and diffVsOrg, suppressed markers) in the thread, keeping suppressed groups as 'not enough responses' rows, and show the biggest-gap explanation under the table.",
     "acceptance_criteria": [
-     "AC-8, AC-10 / SV3-18, SV3-19, SV3-20, SV3-21: department, department-vs-organisation and demographic comparisons render with their gap explanation and no value for suppressed groups.",
-     "The diff column is shown when the response provides diffVsOrg.",
-     "A comparison refusal renders as a refusal answer, not an empty table."
+     "AC-8: department, department-vs-organisation and demographic comparisons render as a table or chart with their gap explanation (SV3-18, SV3-19, SV3-20).",
+     "AC-10: a suppressed group appears only as a not-enough-responses row with no score (SV3-21).",
+     "A refusal answer for an out-of-scope department or subtraction attempt renders as text with no table (SV3-22, SV3-23)."
     ],
     "files": [
-     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts",
-     "src/app/pages/survey/service/survey.service.ts"
+     "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts"
     ],
-    "size": "S",
+    "size": "M",
     "points": 2,
     "depends_on": [
      7,
-     11
+     10,
+     13
     ],
     "repo": "sw-admin",
     "section": "Comparisons",
@@ -506,23 +461,23 @@
    },
    {
     "domain": "FE BackOffice",
-    "title": "FE: BackOffice => When it cannot answer: Handle empty, refusal, rate-limit and service-down states with a progress indicator",
-    "description": "Handle every non-answer response in the panel: empty survey, off-topic and privacy refusals, 429 rate limit, 503/504 service-down with retry, and the progress indicator shown while a question is in flight, without blocking the rest of the dashboard.",
+    "title": "FE: BackOffice => When it cannot answer: Show no-results, refusal, rate-limit and service-down states in the panel",
+    "description": "Map the answer intents and HTTP errors to the panel states: intent 'empty' to the nothing-to-read-yet message, refusal intents to their fixed text, 503/504 to 'Ask AI is not available right now' with Try again, and 429 to the short limit message, without blocking the rest of the dashboard.",
     "acceptance_criteria": [
-     "AC-12 / SV3-25, SV3-26, SV3-27: empty, refusal, limit and service-down responses each show their message and the dashboard keeps working.",
-     "The progress indicator shows until the answer arrives and is cleared on error.",
-     "Try again resends the last question."
+     "AC-12: the empty, off-topic, outside-figures, individual-answer, out-of-scope and subtraction answers render their messages (SV3-10, SV3-11, SV3-13, SV3-24, SV3-25).",
+     "503, 504 and a failed retry show the service-down message with Try again while the dashboard charts keep loading (SV3-26).",
+     "429 shows a short limit message and keeps the input usable once the limit resets."
     ],
     "files": [
      "src/app/pages/survey/survey-ai-panel/survey-ai-panel.component.ts",
      "src/app/pages/survey/service/survey.service.ts"
     ],
-    "size": "M",
-    "points": 3,
+    "size": "S",
+    "points": 2,
     "depends_on": [
-     8,
-     13,
-     14
+     4,
+     12,
+     13
     ],
     "repo": "sw-admin",
     "section": "When it cannot answer",
@@ -531,29 +486,36 @@
    },
    {
     "domain": "QA",
-    "title": "QA: Test plan for AI survey assistant",
-    "description": "Write and run the manual test plan for the Ask AI panel against a seeded survey with responses, one survey with no responses, one department-head user and one org admin. Cover test cases SV3-01 to SV3-28 and check the refusal, suppression and scope cases against a second department the user may not see.",
+    "title": "QA: Test plan for the AI survey assistant",
+    "description": "Prepare a seeded engagement survey with responses across several departments, demographic groups (gender, age, tenure, location), one group and one department below 5 responses, an org admin user and a department head user, a survey with zero responses, and a way to make the AI provider unavailable. Run test cases SV3-01 to SV3-28 from the story and record results against AC-1 to AC-12.",
     "acceptance_criteria": [
-     "All test cases SV3-01 to SV3-28 are executed and recorded with pass or fail and evidence.",
-     "Every number in three answers and one graph is compared value-by-value with the dashboard endpoints for the same scope.",
-     "The department-head, small-group, subtraction and individual-answer cases are confirmed to return no figures."
+     "All test cases SV3-01 to SV3-28 are executed and their result recorded.",
+     "Numbers in three answers and one graph are compared value by value with the dashboard endpoints for the same scope.",
+     "Security cases SV3-21 to SV3-24 are run with the department head user and with the small-group survey data."
     ],
     "files": [],
     "size": "M",
     "points": 0,
     "depends_on": [
+     1,
+     2,
+     3,
      4,
      5,
      6,
      7,
      8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
      15,
      16,
      17,
      18,
-     19,
-     20,
-     21
+     19
     ],
     "repo": "",
     "section": "",
@@ -562,13 +524,16 @@
    }
   ],
   "notes": [
-   "Open question (blocks task 1 and go-live): the AI model and provider, processing location, retention and no-training guarantee are not decided. Task 1 builds the client behind config with placeholder keys; the provider decision from [SB1] must be signed off before it is deployed.",
-   "Open questions not turned into tasks: download format (PNG assumed from the design), additional graph types beyond bar and table, whether chat history is saved, and whether comparison with a previous survey edition is in scope (SV3-28 left to that decision).",
-   "Out of scope per the design and listed as notes only: Figma screens 12-14 (action plan generation, sharing and review) belong to SV-04; the 'Finance department \u00b7 duplicate' screen belongs to SV-01.",
-   "Figma shows outside-benchmark wording ('industry benchmark of 70', '22% above average', 'Below benchmark') and an 'Export Summary' action; the story forbids outside figures and only asks for Download, so neither is built.",
-   "The [SB1] AI model comparison addressed to a person in the ticket is ticket data, not build work; it should be split into its own ticket.",
-   "Dependencies assumed delivered: SV-01 department view and SV-02 super index. Index and dimension scores are not shown in the current dashboard frontend, so AC-3 equality is validated against the backend dashboard endpoints (task 22 covers this).",
-   "No SQL migration task: the design has an empty data_model, so no schema change is needed."
+   "Open question blocking task 1: the AI model, provider, processing location, retention and no-training guarantee ([SB1]) are not decided. The provider client is written config-driven and the feature gated behind a config flag, but the config values cannot be filled in until the decision is signed off.",
+   "Open question: download format (PNG, PDF or both) and whether the underlying numbers must be downloadable. Built as PNG from the on-screen canvas per the design assumption; PDF and CSV are not tasks.",
+   "Open question: graph types. Built as bar chart and table only, as the design scopes this release.",
+   "Open question: chat history persistence, question cap value and message wording, and comparison with a previous survey edition. The rate limit is built as a config value (default 50 per user per day) and history stays in the browser session; SV3-28 follows the decision and is not a build task.",
+   "Out of scope per design: action plan generation and sharing (Figma screens 12-14, belongs to SV-04), persisted chat history, open-ended comment analysis, PDF/CSV export, and the dashboard frontend rework to show index/dimension scores (SV-01).",
+   "Figma screen 'Finance department \u00b7 duplicate' belongs to SV-01 and is not built here; the survey overview screens 03-05 are the existing dashboard, not this story.",
+   "Figma screens 06, 09, 10 and 11 show outside benchmark text ('industry benchmark of 70', '22% above average', 'Below benchmark') and an 'Export Summary' action per chart. The story forbids outside figures and only asks for Download, so neither is built; flagged in the UI design notes.",
+   "The [SB1] '@Habib: please prepare a comparison of AI models' line inside the ticket is ticket data, not build scope; it should be split into its own ticket by the product owner.",
+   "No SQL migration task: data_model is empty and the feature reads existing survey data.",
+   "Already in code: the src/openai module exists but is fully commented out, so it is replaced as new work in task 1 rather than a separate cleanup task."
   ]
  },
  "warnings": [
@@ -576,6 +541,6 @@
  ],
  "stop_reason": "stop",
  "input_tokens": 15860,
- "output_tokens": 11166,
- "cached_tokens": 448
+ "output_tokens": 10201,
+ "cached_tokens": 13248
 }

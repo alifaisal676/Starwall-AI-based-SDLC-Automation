@@ -4,6 +4,7 @@ Starwall code finder (M2): which existing files does a Jira requirement touch?
 Called by n8n through a Lambda function URL:
   POST {"repo": "Ali-Test-Repo", "branch": "main", "key": "SW-1", "title": "...", "description": "..."}
   ("branch" is optional: a branch name or a full commit id; default = WORK_BRANCHES or the repo's default branch)
+  ("docs_branch" is optional, for tests: read CLAUDE.md/context.md from this branch/commit, or "latest")
   header X-Api-Key: <same key as the gateway>
 
 It pins the branch to one commit, then lets the AI search and open files (read-only)
@@ -125,15 +126,30 @@ def lambda_handler(event, context):
         return respond(400, {"error": f"Could not read branch '{branch}': {e}"})
     print(f"{req.get('key', '')}: '{title}' in {repo}@{branch} ({commit[:8]})")
 
+    # Optional, for tests only: read CLAUDE.md / context.md from another branch or commit than the code
+    # (e.g. old pinned code + today's CLAUDE.md). "latest" = WORK_BRANCHES or the default branch.
+    docs_branch = str(req.get("docs_branch") or "").strip()
+    docs_commit = commit
+    if docs_branch:
+        if docs_branch == "latest":
+            docs_branch = WORK_BRANCHES.get(repo) or default_branch
+        try:
+            docs_commit = codecommit.get_folder(repositoryName=repo, commitSpecifier=docs_branch,
+                                                folderPath="/")["commitId"]
+        except ClientError as e:
+            return respond(400, {"error": f"Could not read docs branch '{docs_branch}': {e}"})
+        print(f"Guidance files from {repo}@{docs_branch} ({docs_commit[:8]})")
+
     try:
         index = build_index(repo, commit)
-        repo_context = get_repo_context(repo, commit)
+        repo_context = get_repo_context(repo, docs_commit)
         result = run_agent(req.get("key", ""), title, description, repo, commit, index, repo_context)
     except Exception as e:
         print(f"Code finder failed: {e}")
         return respond(502, {"error": f"Code finder failed: {e}"})
 
-    return respond(200, {"repo": repo, "branch": branch, "commit": commit, **result})
+    extra = {"docs_commit": docs_commit} if docs_commit != commit else {}
+    return respond(200, {"repo": repo, "branch": branch, "commit": commit, **extra, **result})
 
 
 def respond(status, body):

@@ -2,7 +2,7 @@
 
 **Goal:** create one small VM that runs our n8n pipeline (M1–M4) in Docker, and give Ali access to it.
 Ali does everything inside the VM himself (Docker, code, settings).
-**Time:** about 15 minutes. **Cost:** about $30/month if the VM runs 24/7 (e2-medium + 30 GB disk + fixed IP).
+**Time:** about 15 minutes. 
 
 ## What gets created
 | # | Item | Name | Why |
@@ -88,18 +88,3 @@ Ali does **not** need Owner, Editor or any role to create or delete resources.
 
 ---
 
-## For Ali (before the session)
-- Install the **Google Cloud CLI** on your laptop (https://cloud.google.com/sdk/docs/install), then run
-  `gcloud auth login`. You need it on the laptop for the editor tunnel (`-L 5678:localhost:5678`).
-  Cloud Shell in the browser also works for plain SSH.
-- After Hamza's part, continue with `docs/VM-DEPLOYMENT.md` from **step 2**.
-- Nothing secret goes to Hamza: you fill in `.env` on the VM yourself.
-
-## Removing everything later (if needed)
-```
-gcloud compute instances delete sdlc-n8n --zone=us-central1-a
-gcloud compute addresses delete sdlc-n8n-ip --region=us-central1
-gcloud compute firewall-rules delete sdlc-allow-web sdlc-allow-iap-ssh
-gcloud storage rm -r gs://starwall-sdlc-backups
-gcloud iam service-accounts delete sdlc-n8n-vm@starwall-450914.iam.gserviceaccount.com
-```
