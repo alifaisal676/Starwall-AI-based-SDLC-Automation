@@ -54,6 +54,8 @@ MAX_FILES_READ = 15        # read_file calls per request
 MAX_READ_CHARS = 20_000    # per file returned to the model
 MAX_LIST_ENTRIES = 200     # per list_files / search_files call
 MAX_INDEX_FILES = 5_000    # files indexed for search_files
+INDEX_MAX_SEEN = 50_000    # stop listing the tree after this many entries (repos with committed dependencies)
+INDEX_TIME_BUDGET = 90     # seconds for the fallback folder walk; the AI then searches what was indexed
 MAX_TICKET_CHARS = 20_000
 SKIP_FOLDERS = ("node_modules", "dist", "build", "coverage", ".git", ".angular", "vendor")
 
@@ -165,15 +167,56 @@ def use_region(region):
 
 # ---------- Reading the repo ----------
 
+def _skipped(path):
+    return any(part in SKIP_FOLDERS for part in path.split("/")[:-1])
+
+
 def build_index(repo, commit):
-    """All file paths at the commit (for search_files), skipping dependency and build folders."""
-    paths, folders = [], ["/"]
-    while folders and len(paths) < MAX_INDEX_FILES:
-        resp = codecommit.get_folder(repositoryName=repo, commitSpecifier=commit, folderPath=folders.pop())
-        paths += [f["absolutePath"] for f in resp.get("files", [])]
-        folders += [f["absolutePath"] for f in resp.get("subFolders", [])
-                    if f["absolutePath"].split("/")[-1] not in SKIP_FOLDERS]
-    print(f"Indexed {len(paths)} file(s)")
+    """All file paths at the commit (for search_files), skipping dependency and build folders.
+
+    Fast path: GetDifferences without a "before" commit lists the whole tree, about 100 files per
+    call (starwall-mobile: ~21 calls instead of 1,190 GetFolder calls, which timed out at 300 s).
+    If that call is refused, fall back to walking folders, in parallel and with a time budget."""
+    t0 = time.time()
+    try:
+        paths, seen = [], 0
+        for page in codecommit.get_paginator("get_differences").paginate(
+                repositoryName=repo, afterCommitSpecifier=commit):
+            for d in page.get("differences", []):
+                path = (d.get("afterBlob") or {}).get("path")
+                seen += 1
+                if path and not _skipped(path):
+                    paths.append(path)
+            if len(paths) >= MAX_INDEX_FILES or seen >= INDEX_MAX_SEEN:
+                break
+        print(f"Indexed {len(paths)} file(s) in {time.time() - t0:.1f}s (tree listing)")
+        return sorted(paths)[:MAX_INDEX_FILES]
+    except ClientError as e:
+        print(f"Tree listing not available ({e.response.get('Error', {}).get('Code')}); walking folders instead")
+    return walk_folders(repo, commit, t0)
+
+
+def walk_folders(repo, commit, t0):
+    """Fallback: GetFolder per folder, breadth-first (top folders first), 8 at a time, within INDEX_TIME_BUDGET."""
+    from concurrent.futures import ThreadPoolExecutor
+    client = codecommit
+    paths, level, partial = [], ["/"], False
+
+    def one(folder):
+        return client.get_folder(repositoryName=repo, commitSpecifier=commit, folderPath=folder)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while level and len(paths) < MAX_INDEX_FILES:
+            if time.time() - t0 > INDEX_TIME_BUDGET:
+                partial = True
+                break
+            nxt = []
+            for resp in pool.map(one, level):
+                paths += [f["absolutePath"] for f in resp.get("files", [])]
+                nxt += [f["absolutePath"] for f in resp.get("subFolders", [])
+                        if f["absolutePath"].split("/")[-1] not in SKIP_FOLDERS]
+            level = nxt
+    print(f"Indexed {len(paths)} file(s) in {time.time() - t0:.1f}s (folder walk{', PARTIAL: time budget reached' if partial else ''})")
     return sorted(paths)[:MAX_INDEX_FILES]
 
 
